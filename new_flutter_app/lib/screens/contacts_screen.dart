@@ -6,6 +6,7 @@ import 'chat_dashboard.dart';
 import 'login_screen.dart';
 import 'account_screen.dart';
 import 'notifications_screen.dart';
+import 'settings_screen.dart';
 
 class ContactsScreen extends StatefulWidget {
   const ContactsScreen({super.key});
@@ -166,6 +167,11 @@ class _ContactsScreenState extends State<ContactsScreen> {
             icon: const Icon(Icons.notifications, color: Colors.yellowAccent), 
             tooltip: 'Notifications',
             onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const NotificationsScreen()))
+          ),
+          IconButton(
+            icon: const Icon(Icons.settings, color: Colors.white), 
+            tooltip: 'Settings',
+            onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SettingsScreen()))
           ),
           // Account Icon
           IconButton(

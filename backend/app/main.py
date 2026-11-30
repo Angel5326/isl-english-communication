@@ -396,6 +396,82 @@ class SessionManager:
 
 manager = SessionManager()
 
+# --- CHAT HISTORY MODEL ---
+class ChatHistory(Base):
+    __tablename__ = "chat_history"
+    id = Column(Integer, primary_key=True, index=True)
+    session_id = Column(String, index=True)
+    sender_email = Column(String, index=True)
+    receiver_email = Column(String, index=True)
+    message_text = Column(String)
+    timestamp = Column(String)
+    
+    # Note: If you are using an existing DB, you might need to run a migration 
+    # or drop the table so it gets recreated.
+
+Base.metadata.create_all(bind=engine)
+
+# --- CHAT HISTORY PYDANTIC MODELS ---
+class SaveChatRequest(BaseModel):
+    session_id: str
+    receiver_email: str
+    text: str
+
+# --- CHAT HISTORY ENDPOINTS ---
+@app.post("/api/chat/save")
+def save_chat(data: SaveChatRequest, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    msg = ChatHistory(
+        session_id=data.session_id,
+        sender_email=current_user.email,
+        receiver_email=data.receiver_email,
+        message_text=data.text,
+        timestamp=datetime.utcnow().isoformat()
+    )
+    db.add(msg)
+    db.commit()
+    return {"status": "saved"}
+
+@app.get("/api/chat/history")
+def get_history(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    # Fetches all messages sent to or received by this user
+    history = db.query(ChatHistory).filter(
+        (ChatHistory.sender_email == current_user.email) | 
+        (ChatHistory.receiver_email == current_user.email)
+    ).order_by(ChatHistory.timestamp.desc()).all()
+    
+    return [
+        {
+            "id": h.id,
+            "session_id": h.session_id,
+            "sender": h.sender_email,
+            "receiver": h.receiver_email,
+            "text": h.message_text,
+            "time": h.timestamp
+        } for h in history
+    ]
+
+@app.delete("/api/chat/history/{msg_id}")
+def delete_single_message(msg_id: int, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    msg = db.query(ChatHistory).filter(ChatHistory.id == msg_id).first()
+    if not msg:
+        raise HTTPException(status_code=404, detail="Message not found")
+    # Security check: Only sender or receiver can delete
+    if msg.sender_email != current_user.email and msg.receiver_email != current_user.email:
+        raise HTTPException(status_code=403, detail="Not authorized")
+    
+    db.delete(msg)
+    db.commit()
+    return {"status": "deleted"}
+
+@app.delete("/api/chat/history/clear/all")
+def clear_all_history(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    db.query(ChatHistory).filter(
+        (ChatHistory.sender_email == current_user.email) | 
+        (ChatHistory.receiver_email == current_user.email)
+    ).delete(synchronize_session=False)
+    db.commit()
+    return {"status": "cleared all"}
+
 @app.post("/api/session/create")
 async def create_session(data: SessionCreate):
     if data.session_id:
@@ -472,10 +548,24 @@ async def english_to_isl(request: EnglishRequest):
     return {"gloss": gloss, "videos": [f"{w}.mp4" for w in gloss.split()]}
 
 @app.websocket("/ws/{session_id}/{user_id}")
-async def websocket_endpoint(websocket: WebSocket, session_id: str, user_id: str):
+async def websocket_endpoint(websocket: WebSocket, session_id: str, user_id: str, db: Session = Depends(get_db)):
     await websocket.accept()
+    
+    # Get user details from DB
+    user = db.query(User).filter(User.email == user_id).first()
+    partner_pic = user.profile_pic if user else None
+    partner_name = user.name if user else user_id
+    
     manager.add_connection(session_id, user_id, websocket)
-    await manager.broadcast(session_id, {"type": "system", "text": f"{user_id} joined.", "sender": "system"}, exclude_user=user_id)
+    
+    # Send this information to the OTHER person in the session
+    await manager.broadcast(session_id, {
+        "type": "system",
+        "text": f"{partner_name} joined the chat.",
+        "partner_name": partner_name,
+        "partner_pic": partner_pic,
+    }, exclude_user=user_id)
+    
     try:
         while True:
             data = await websocket.receive_text()
@@ -485,7 +575,10 @@ async def websocket_endpoint(websocket: WebSocket, session_id: str, user_id: str
             await manager.broadcast(session_id, message, exclude_user=user_id)
     except WebSocketDisconnect:
         manager.remove_connection(session_id, user_id)
-        await manager.broadcast(session_id, {"type": "system", "text": f"{user_id} left.", "sender": "system"}, exclude_user=user_id)
-
+        await manager.broadcast(session_id, {
+            "type": "system", 
+            "text": f"{partner_name} left.",
+        }, exclude_user=user_id)
+        
 if __name__ == "__main__":
     uvicorn.run(app, host="0.0.0.0", port=8000)

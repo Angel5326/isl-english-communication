@@ -7,12 +7,15 @@ import 'package:http/http.dart' as http;
 import 'package:video_player/video_player.dart';
 import 'package:speech_to_text/speech_to_text.dart' as stt;
 import 'package:speech_to_text/speech_recognition_result.dart';
+import 'package:flutter_tts/flutter_tts.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../services/camera_service.dart';
 
 class ChatDashboard extends StatefulWidget {
   final String? initialSessionId;
-  
-  const ChatDashboard({super.key, this.initialSessionId});
+  final String? partnerEmail; // Added to track partner
+
+  const ChatDashboard({super.key, this.initialSessionId, this.partnerEmail});
 
   @override
   State<ChatDashboard> createState() => _ChatDashboardState();
@@ -30,6 +33,7 @@ class _ChatDashboardState extends State<ChatDashboard> with TickerProviderStateM
   // --- Session state ---
   String _sessionId = '';
   String _userId = '';
+  String _myName = '';
   bool _isConnected = false;
   bool _isJoining = false;
   int _userCount = 1;
@@ -48,7 +52,11 @@ class _ChatDashboardState extends State<ChatDashboard> with TickerProviderStateM
   // --- Sign detection ---
   CameraService? _cameraService;
   String _predictedGloss = 'Waiting...';
-  
+
+  // --- Partner Details ---
+  String _partnerName = 'Partner';
+  String? _partnerPic;
+
   // --- Sentence Building ---
   List<String> _sentenceWords = [];
   String _lastDetectedWord = '';
@@ -66,8 +74,11 @@ class _ChatDashboardState extends State<ChatDashboard> with TickerProviderStateM
   // --- Speech to Text ---
   final stt.SpeechToText _speech = stt.SpeechToText();
   bool _isListening = false;
-  bool _speechEnabled = false; // Tracks if speech is available
-  String _lastWords = '';
+  bool _speechEnabled = false;
+
+  // --- TTS ---
+  final FlutterTts _flutterTts = FlutterTts();
+  bool _ttsEnabled = true;
 
   // --- Animation Controllers ---
   late AnimationController _scanController;
@@ -76,8 +87,8 @@ class _ChatDashboardState extends State<ChatDashboard> with TickerProviderStateM
   @override
   void initState() {
     super.initState();
-    _userId = 'user_${DateTime.now().millisecondsSinceEpoch}';
-    
+    _loadUserDetails();
+
     if (widget.initialSessionId != null) {
       _sessionId = widget.initialSessionId!;
       _isConnected = true;
@@ -89,8 +100,30 @@ class _ChatDashboardState extends State<ChatDashboard> with TickerProviderStateM
 
     _scanController = AnimationController(vsync: this, duration: const Duration(seconds: 2))..repeat(reverse: true);
     _floatController = AnimationController(vsync: this, duration: const Duration(seconds: 3))..repeat(reverse: true);
-    
-    _initSpeech(); // Initialize Speech
+
+    _initSpeech();
+    _initTts();
+  }
+
+  Future<void> _loadUserDetails() async {
+    final prefs = await SharedPreferences.getInstance();
+    _myName = prefs.getString('name') ?? 'User';
+    // We use the actual email from shared preferences for the WebSocket ID
+    _userId = prefs.getString('email') ?? 'user_${DateTime.now().millisecondsSinceEpoch}';
+  }
+
+  // --- TTS LOGIC ---
+  void _initTts() async {
+    final prefs = await SharedPreferences.getInstance();
+    _ttsEnabled = prefs.getBool('tts_enabled') ?? true;
+    await _flutterTts.setLanguage("en-US");
+    await _flutterTts.setSpeechRate(0.5);
+  }
+
+  void _speak(String text) async {
+    if (_ttsEnabled && text.isNotEmpty) {
+      await _flutterTts.speak(text);
+    }
   }
 
   // --- SPEECH TO TEXT LOGIC ---
@@ -130,10 +163,8 @@ class _ChatDashboardState extends State<ChatDashboard> with TickerProviderStateM
 
   void _onSpeechResult(SpeechRecognitionResult result) {
     setState(() {
-      _lastWords = result.recognizedWords;
-      _textController.text = _lastWords;
+      _textController.text = result.recognizedWords;
     });
-    // If it's a final result, stop the listening indicator
     if (result.finalResult) {
       setState(() => _isListening = false);
     }
@@ -223,9 +254,25 @@ class _ChatDashboardState extends State<ChatDashboard> with TickerProviderStateM
     _channel!.stream.listen(
       (data) {
         var message = jsonDecode(data) as Map<String, dynamic>;
-        if (message['type'] == 'system') return;
+        
+        // --- Extract Partner Info ---
+        if (message['type'] == 'system') {
+          if (message['partner_name'] != null) {
+            setState(() {
+              _partnerName = message['partner_name'];
+              _partnerPic = message['partner_pic'];
+            });
+          }
+          return; 
+        }
 
         setState(() => _latestIncoming = message);
+        
+        // --- TTS: Speak incoming text ---
+        if (message['kind'] == 'sign' && message['english'] != null) {
+          _speak(message['english']);
+        }
+
         List<String> videos = List<String>.from(message['videos'] ?? []);
         if (message['kind'] == 'speak' && videos.isNotEmpty) {
           List<String> words = (message['gloss'] as String? ?? '').split(' ').where((w) => w.isNotEmpty).toList();
@@ -306,6 +353,9 @@ class _ChatDashboardState extends State<ChatDashboard> with TickerProviderStateM
       'english': english,
       'timestamp': DateTime.now().toIso8601String(),
     });
+
+    // Save Chat History
+    _saveChatHistory(english);
   }
 
   // ================= SPEAK MODE =================
@@ -314,9 +364,7 @@ class _ChatDashboardState extends State<ChatDashboard> with TickerProviderStateM
     if (_textController.text.trim().isEmpty) return;
     String text = _textController.text.trim();
     _textController.clear();
-    if (_isListening) {
-      _stopListening();
-    }
+    if (_isListening) _stopListening();
 
     try {
       final response = await http.post(
@@ -338,8 +386,31 @@ class _ChatDashboardState extends State<ChatDashboard> with TickerProviderStateM
         'videos': videos,
         'timestamp': DateTime.now().toIso8601String(),
       });
+
+      // Save Chat History
+      _saveChatHistory(text);
     } catch (e) {
       _showError('Error sending: $e');
+    }
+  }
+
+  Future<void> _saveChatHistory(String text) async {
+    final prefs = await SharedPreferences.getInstance();
+    String? token = prefs.getString('token');
+    if (token == null) return;
+
+    try {
+      await http.post(
+        Uri.parse('$_baseUrl/api/chat/save'),
+        headers: {'Content-Type': 'application/json', 'Authorization': 'Bearer $token'},
+        body: jsonEncode({
+          'session_id': _sessionId,
+          'receiver_email': widget.partnerEmail ?? 'partner', // Fallback
+          'text': text
+        }),
+      );
+    } catch (e) {
+      debugPrint('Failed to save chat history: $e');
     }
   }
 
@@ -394,7 +465,8 @@ class _ChatDashboardState extends State<ChatDashboard> with TickerProviderStateM
     _joinFocusNode.dispose();
     _scanController.dispose();
     _floatController.dispose();
-    _speech.stop(); // Dispose speech
+    _speech.stop();
+    _flutterTts.stop();
     super.dispose();
   }
 
@@ -630,9 +702,28 @@ class _ChatDashboardState extends State<ChatDashboard> with TickerProviderStateM
         elevation: 0,
         title: Row(
           children: [
-            _buildPulsingDot(),
+            _buildPulsingDot(), 
             const SizedBox(width: 12),
-            Text('Room: $_sessionId', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+            // --- PARTNER PROFILE PIC ---
+            CircleAvatar(
+              radius: 18,
+              backgroundColor: primaryBlue,
+              backgroundImage: _partnerPic != null && _partnerPic!.isNotEmpty 
+                  ? NetworkImage(_partnerPic!) 
+                  : null,
+              child: _partnerPic == null || _partnerPic!.isEmpty 
+                  ? const Icon(Icons.person, color: Colors.white, size: 20) 
+                  : null,
+            ),
+            const SizedBox(width: 10),
+            // --- PARTNER NAME & SESSION CODE ---
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(_partnerName, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                Text('Room: $_sessionId', style: TextStyle(fontSize: 12, color: Colors.white.withOpacity(0.6))),
+              ],
+            ),
           ],
         ),
         actions: [
