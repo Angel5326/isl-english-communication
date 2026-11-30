@@ -49,7 +49,6 @@ class _ChatDashboardState extends State<ChatDashboard> with TickerProviderStateM
   CameraService? _cameraService;
   String _predictedGloss = 'Waiting...';
 
-  // --- Partner Details ---
   String _partnerName = 'Partner';
   String? _partnerPic;
 
@@ -224,7 +223,6 @@ class _ChatDashboardState extends State<ChatDashboard> with TickerProviderStateM
       (data) {
         var message = jsonDecode(data) as Map<String, dynamic>;
         
-        // --- Extract Partner Info ---
         if (message['type'] == 'system') {
           if (message['partner_name'] != null) {
             setState(() {
@@ -237,7 +235,6 @@ class _ChatDashboardState extends State<ChatDashboard> with TickerProviderStateM
 
         setState(() => _latestIncoming = message);
         
-        // --- TTS: Speak incoming text ---
         if (message['kind'] == 'sign' && message['english'] != null) {
           _speak(message['english']);
         }
@@ -246,13 +243,6 @@ class _ChatDashboardState extends State<ChatDashboard> with TickerProviderStateM
         if (message['kind'] == 'speak' && videos.isNotEmpty) {
           List<String> words = (message['gloss'] as String? ?? '').split(' ').where((w) => w.isNotEmpty).toList();
           _playVideoSequence(words);
-        }
-
-        // --- Save Incoming Message to History ---
-        if (message['kind'] == 'sign') {
-          _saveChatHistory(message['english']);
-        } else if (message['kind'] == 'speak') {
-          _saveChatHistory(message['text']);
         }
       },
       onError: (error) => setState(() => _isConnected = false),
@@ -321,6 +311,7 @@ class _ChatDashboardState extends State<ChatDashboard> with TickerProviderStateM
       debugPrint('translate-gloss error: $e');
     }
 
+    // 1. Send to Partner via WebSocket
     _sendRaw({
       'kind': 'sign',
       'gloss': fullGlossSentence,
@@ -328,6 +319,7 @@ class _ChatDashboardState extends State<ChatDashboard> with TickerProviderStateM
       'timestamp': DateTime.now().toIso8601String(),
     });
 
+    // 2. Save to Database
     _saveChatHistory(english);
   }
 
@@ -350,6 +342,8 @@ class _ChatDashboardState extends State<ChatDashboard> with TickerProviderStateM
         gloss = data['gloss'] ?? gloss;
         videos = List<String>.from(data['videos'] ?? []);
       }
+
+      // 1. Send to Partner via WebSocket
       _sendRaw({
         'kind': 'speak',
         'text': text,
@@ -358,6 +352,7 @@ class _ChatDashboardState extends State<ChatDashboard> with TickerProviderStateM
         'timestamp': DateTime.now().toIso8601String(),
       });
 
+      // 2. Save to Database
       _saveChatHistory(text);
     } catch (e) {
       _showError('Error sending: $e');
