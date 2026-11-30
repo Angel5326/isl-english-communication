@@ -2,7 +2,7 @@ import sys
 import os
 sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect, File, UploadFile, Depends, HTTPException, status
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect, File, UploadFile, Depends, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
 from pydantic import BaseModel, EmailStr
@@ -14,6 +14,7 @@ from datetime import datetime, timedelta
 import uvicorn
 import json
 import random
+import uuid
 import cv2
 import numpy as np
 import mediapipe as mp
@@ -30,9 +31,13 @@ from groq import Groq
 
 # --- DATABASE SETUP ---
 SQLALCHEMY_DATABASE_URL = os.environ.get("DATABASE_URL", "sqlite:///./handytalk.db")
-engine = create_engine(SQLALCHEMY_DATABASE_URL, connect_args={"check_same_thread": False} if "sqlite" in SQLALCHEMY_DATABASE_URL else {})
+engine = create_engine(
+    SQLALCHEMY_DATABASE_URL,
+    connect_args={"check_same_thread": False} if "sqlite" in SQLALCHEMY_DATABASE_URL else {},
+)
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 Base = declarative_base()
+
 
 # --- DATABASE MODELS ---
 class User(Base):
@@ -45,12 +50,14 @@ class User(Base):
     otp = Column(String, nullable=True)
     profile_pic = Column(String, nullable=True)
 
+
 class Contact(Base):
     __tablename__ = "contacts"
     id = Column(Integer, primary_key=True, index=True)
     owner_email = Column(String, index=True)
     contact_name = Column(String)
     contact_email = Column(String)
+
 
 class ChatHistory(Base):
     __tablename__ = "chat_history"
@@ -61,8 +68,10 @@ class ChatHistory(Base):
     message_text = Column(String)
     timestamp = Column(String)
 
-# Create all tables
+
+# Create all tables (after ALL models are defined)
 Base.metadata.create_all(bind=engine)
+
 
 def get_db():
     db = SessionLocal()
@@ -71,8 +80,9 @@ def get_db():
     finally:
         db.close()
 
+
 # --- AUTH SETUP ---
-SECRET_KEY = "handy_talk_super_secret_key"
+SECRET_KEY = os.environ.get("SECRET_KEY", "handy_talk_super_secret_key")
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = 60 * 24 * 7
 
@@ -83,11 +93,12 @@ app = FastAPI(title="ISL-English Real-Time Server")
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origin_regex=r"http://localhost:\d+|https://.*", 
+    allow_origin_regex=r"http://localhost:\d+|https://.*",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
 
 # --- PYDANTIC MODELS ---
 class UserRegister(BaseModel):
@@ -95,44 +106,55 @@ class UserRegister(BaseModel):
     email: EmailStr
     password: str
 
+
 class OTPVerify(BaseModel):
     email: EmailStr
     otp: str
 
+
 class ForgotPasswordRequest(BaseModel):
     email: EmailStr
+
 
 class ResetPasswordRequest(BaseModel):
     email: EmailStr
     otp: str
     new_password: str
 
+
 class UserProfileUpdate(BaseModel):
     name: str
     profile_pic: Optional[str] = None
+
 
 class ContactAdd(BaseModel):
     contact_name: str
     contact_email: EmailStr
 
+
 class TranslateRequest(BaseModel):
     gloss: str
 
+
 class EnglishRequest(BaseModel):
     text: str
+
 
 class SessionCreate(BaseModel):
     user_id: str
     session_id: Optional[str] = None
 
+
 class SessionJoin(BaseModel):
     session_id: str
     user_id: str
+
 
 class SaveChatRequest(BaseModel):
     session_id: str
     receiver_email: str
     text: str
+
 
 # --- AUTH UTILS ---
 def create_access_token(data: dict):
@@ -140,6 +162,7 @@ def create_access_token(data: dict):
     expire = datetime.utcnow() + timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
     to_encode.update({"exp": expire})
     return jwt.encode(to_encode, SECRET_KEY, algorithm=ALGORITHM)
+
 
 def get_current_user(token: str = Depends(oauth2_scheme), db: Session = Depends(get_db)):
     credentials_exception = HTTPException(status_code=401, detail="Could not validate credentials")
@@ -155,22 +178,23 @@ def get_current_user(token: str = Depends(oauth2_scheme), db: Session = Depends(
         raise credentials_exception
     return user
 
+
 # --- EMAIL SENDING LOGIC (BREVO API) ---
 def send_otp_email(receiver_email: str, otp: str, subject: str = "Handy Talk - Verify Your Account"):
     api_key = os.environ.get("BREVO_API_KEY")
-    
+
     if not api_key:
         print(f"⚠️ BREVO_API_KEY missing. Fallback OTP for {receiver_email} is: {otp}")
         return False
 
     url = "https://api.brevo.com/v3/smtp/email"
     headers = {"accept": "application/json", "api-key": api_key, "content-type": "application/json"}
-    
+
     payload = {
         "sender": {"name": "Handy Talk", "email": "abiangelin814@gmail.com"},
         "to": [{"email": receiver_email}],
         "subject": subject,
-        "htmlContent": f"<html><body><h2>Your OTP is: {otp}</h2></body></html>"
+        "htmlContent": f"<html><body><h2>Your OTP is: {otp}</h2></body></html>",
     }
 
     try:
@@ -185,12 +209,13 @@ def send_otp_email(receiver_email: str, otp: str, subject: str = "Handy Talk - V
         print(f"❌ Network error: {e}. Fallback OTP for {receiver_email} is: {otp}")
         return False
 
+
 # --- AUTH & USER ENDPOINTS ---
 @app.post("/api/register")
 def register(user: UserRegister, db: Session = Depends(get_db)):
     db_user = db.query(User).filter(User.email == user.email).first()
     otp = str(random.randint(100000, 999999))
-    
+
     if db_user:
         if db_user.is_verified:
             raise HTTPException(status_code=400, detail="Email already registered. Please login.")
@@ -208,40 +233,50 @@ def register(user: UserRegister, db: Session = Depends(get_db)):
     new_user = User(name=user.name, email=user.email, hashed_password=pwd_context.hash(user.password), otp=otp)
     db.add(new_user)
     db.commit()
-    
+
     email_sent = send_otp_email(user.email, otp)
     if email_sent:
         return {"message": "User registered. Please check your email for OTP."}
     else:
         return {"message": "User registered, but email failed. Please check Render logs for OTP."}
 
+
 @app.post("/api/verify-otp")
 def verify_otp(data: OTPVerify, db: Session = Depends(get_db)):
     user = db.query(User).filter(User.email == data.email).first()
-    if not user: raise HTTPException(status_code=404, detail="User not found")
-    if user.otp != data.otp: raise HTTPException(status_code=400, detail="Invalid OTP")
-    
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+    if user.otp != data.otp:
+        raise HTTPException(status_code=400, detail="Invalid OTP")
+
     user.is_verified = True
     user.otp = None
     db.commit()
     return {"message": "Account verified successfully."}
+
 
 @app.post("/api/login")
 def login(form_data: OAuth2PasswordRequestForm = Depends(), db: Session = Depends(get_db)):
     user = db.query(User).filter(User.email == form_data.username).first()
     if not user or not pwd_context.verify(form_data.password, user.hashed_password):
         raise HTTPException(status_code=401, detail="Incorrect email or password")
-    if not user.is_verified: raise HTTPException(status_code=403, detail="Please verify your email first")
-    
+    if not user.is_verified:
+        raise HTTPException(status_code=403, detail="Please verify your email first")
+
     access_token = create_access_token(data={"sub": user.email})
     return {
-        "access_token": access_token, "token_type": "bearer", 
-        "name": user.name, "email": user.email, "profile_pic": user.profile_pic
+        "access_token": access_token,
+        "token_type": "bearer",
+        "name": user.name,
+        "email": user.email,
+        "profile_pic": user.profile_pic,
     }
+
 
 @app.get("/api/user/profile")
 def get_profile(current_user: User = Depends(get_current_user)):
     return {"name": current_user.name, "email": current_user.email, "profile_pic": current_user.profile_pic}
+
 
 @app.put("/api/user/profile")
 def update_profile(data: UserProfileUpdate, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
@@ -251,55 +286,64 @@ def update_profile(data: UserProfileUpdate, current_user: User = Depends(get_cur
     db.commit()
     return {"message": "Profile updated successfully"}
 
+
 @app.post("/api/forgot-password")
 def forgot_password(data: ForgotPasswordRequest, db: Session = Depends(get_db)):
     user = db.query(User).filter(User.email == data.email).first()
-    if not user: raise HTTPException(status_code=404, detail="Email not found")
-    
+    if not user:
+        raise HTTPException(status_code=404, detail="Email not found")
+
     otp = str(random.randint(100000, 999999))
     user.otp = otp
     db.commit()
-    
+
     email_sent = send_otp_email(user.email, otp, "Handy Talk - Password Reset")
     if email_sent:
         return {"message": "Password reset OTP sent to email."}
     else:
         return {"message": "Email failed. Please check Render logs for OTP."}
 
+
 @app.post("/api/reset-password")
 def reset_password(data: ResetPasswordRequest, db: Session = Depends(get_db)):
     user = db.query(User).filter(User.email == data.email).first()
     if not user or user.otp != data.otp:
         raise HTTPException(status_code=400, detail="Invalid or expired OTP")
-    
+
     user.hashed_password = pwd_context.hash(data.new_password)
     user.otp = None
     db.commit()
     return {"message": "Password reset successfully. Please login."}
 
+
 # --- CONTACTS ENDPOINTS ---
 @app.post("/api/contacts/add")
 def add_contact(contact: ContactAdd, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     target_user = db.query(User).filter(User.email == contact.contact_email, User.is_verified == True).first()
-    if not target_user: raise HTTPException(status_code=404, detail="User not found or not verified")
-    
+    if not target_user:
+        raise HTTPException(status_code=404, detail="User not found or not verified")
+
     new_contact = Contact(owner_email=current_user.email, contact_name=target_user.name, contact_email=target_user.email)
     db.add(new_contact)
     db.commit()
     return {"message": "Contact added successfully"}
+
 
 @app.get("/api/contacts")
 def get_contacts(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     contacts = db.query(Contact).filter(Contact.owner_email == current_user.email).all()
     return [{"name": c.contact_name, "email": c.contact_email} for c in contacts]
 
+
 @app.delete("/api/contacts/{contact_email}")
 def delete_contact(contact_email: str, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     contact = db.query(Contact).filter(Contact.owner_email == current_user.email, Contact.contact_email == contact_email).first()
-    if not contact: raise HTTPException(status_code=404, detail="Contact not found")
+    if not contact:
+        raise HTTPException(status_code=404, detail="Contact not found")
     db.delete(contact)
     db.commit()
     return {"message": "Contact deleted"}
+
 
 # --- CHAT HISTORY ENDPOINTS ---
 @app.post("/api/chat/save")
@@ -309,23 +353,23 @@ def save_chat(data: SaveChatRequest, current_user: User = Depends(get_current_us
         sender_email=current_user.email,
         receiver_email=data.receiver_email,
         message_text=data.text,
-        timestamp=datetime.utcnow().isoformat()
+        timestamp=datetime.utcnow().isoformat(),
     )
     db.add(msg)
     db.commit()
     return {"status": "saved"}
 
+
 @app.get("/api/chat/history")
 def get_history(session_id: str = None, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     query = db.query(ChatHistory).filter(
-        (ChatHistory.sender_email == current_user.email) | 
-        (ChatHistory.receiver_email == current_user.email)
+        (ChatHistory.sender_email == current_user.email) | (ChatHistory.receiver_email == current_user.email)
     )
     if session_id:
         query = query.filter(ChatHistory.session_id == session_id)
-        
+
     history = query.order_by(ChatHistory.timestamp.desc()).all()
-    
+
     return [
         {
             "id": h.id,
@@ -333,39 +377,50 @@ def get_history(session_id: str = None, current_user: User = Depends(get_current
             "sender": h.sender_email,
             "receiver": h.receiver_email,
             "text": h.message_text,
-            "time": h.timestamp
-        } for h in history
+            "time": h.timestamp,
+        }
+        for h in history
     ]
 
-@app.delete("/api/chat/history/{msg_id}")
-def delete_single_message(msg_id: int, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    msg = db.query(ChatHistory).filter(ChatHistory.id == msg_id).first()
-    if not msg: raise HTTPException(status_code=404, detail="Message not found")
-    if msg.sender_email != current_user.email and msg.receiver_email != current_user.email:
-        raise HTTPException(status_code=403, detail="Not authorized")
-    
-    db.delete(msg)
-    db.commit()
-    return {"status": "deleted"}
 
 @app.delete("/api/chat/history/clear/all")
 def clear_all_history(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     db.query(ChatHistory).filter(
-        (ChatHistory.sender_email == current_user.email) | 
-        (ChatHistory.receiver_email == current_user.email)
+        (ChatHistory.sender_email == current_user.email) | (ChatHistory.receiver_email == current_user.email)
     ).delete(synchronize_session=False)
     db.commit()
     return {"status": "cleared all"}
+
+
+@app.delete("/api/chat/history/{msg_id}")
+def delete_single_message(msg_id: int, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    msg = db.query(ChatHistory).filter(ChatHistory.id == msg_id).first()
+    if not msg:
+        raise HTTPException(status_code=404, detail="Message not found")
+    if msg.sender_email != current_user.email and msg.receiver_email != current_user.email:
+        raise HTTPException(status_code=403, detail="Not authorized")
+
+    db.delete(msg)
+    db.commit()
+    return {"status": "deleted"}
+
 
 # ==========================================
 # AI / MACHINE LEARNING PIPELINE
 # ==========================================
 gloss_to_english = GlossToEnglish()
-groq_client = Groq(api_key=os.environ.get("GROQ_API_KEY"))
+GROQ_API_KEY = os.environ.get("GROQ_API_KEY")
+groq_client = Groq(api_key=GROQ_API_KEY) if GROQ_API_KEY else None
 english_to_gloss = EnglishToGloss()
 mp_hands = mp.solutions.hands
 
-hands_detector = mp_hands.Hands(static_image_mode=False, max_num_hands=2, model_complexity=0, min_detection_confidence=0.5, min_tracking_confidence=0.5)
+hands_detector = mp_hands.Hands(
+    static_image_mode=False,
+    max_num_hands=2,
+    model_complexity=0,
+    min_detection_confidence=0.5,
+    min_tracking_confidence=0.5,
+)
 
 SEQ_MODEL_PATH = Path("ml/models/sequence_classifier_normalized.pt")
 SEQ_LABELS_PATH = Path("ml/models/sequence_labels_normalized.json")
@@ -373,15 +428,18 @@ SEQ_LEN = 30
 FEATURE_DIM = 126
 HIDDEN_DIM = 64
 
+
 class SignLSTM(nn.Module):
     def __init__(self, input_dim, hidden_dim, num_layers, num_classes):
         super().__init__()
         self.lstm = nn.LSTM(input_dim, hidden_dim, num_layers, batch_first=True)
         self.dropout = nn.Dropout(0.3)
         self.fc = nn.Linear(hidden_dim, num_classes)
+
     def forward(self, x):
         lstm_out, _ = self.lstm(x)
         return self.fc(self.dropout(lstm_out[:, -1, :]))
+
 
 sequence_model = None
 sequence_labels = None
@@ -392,82 +450,121 @@ if SEQ_MODEL_PATH.exists() and SEQ_LABELS_PATH.exists():
     sequence_model.load_state_dict(torch.load(SEQ_MODEL_PATH, map_location="cpu"))
     sequence_model.eval()
 
+
 def normalize_frame(frame_features: np.ndarray) -> np.ndarray:
     left = frame_features[:63].reshape(21, 3)
     right = frame_features[63:].reshape(21, 3)
+
     def normalize_hand(hand: np.ndarray) -> np.ndarray:
-        if np.all(hand == 0): return hand.flatten()
+        if np.all(hand == 0):
+            return hand.flatten()
         wrist = hand[0].copy()
         centered = hand - wrist
         ref_dist = np.linalg.norm(centered[9])
-        if ref_dist < 1e-6: ref_dist = 1.0
+        if ref_dist < 1e-6:
+            ref_dist = 1.0
         return (centered / ref_dist).flatten()
+
     return np.concatenate([normalize_hand(left), normalize_hand(right)])
+
 
 def extract_landmarks_from_video(video_path: str) -> np.ndarray:
     cap = cv2.VideoCapture(video_path)
     frame_count, sequence = 0, []
     while True:
         ret, frame = cap.read()
-        if not ret: break
+        if not ret:
+            break
         frame_count += 1
-        if frame_count % 3 != 0: continue
-        
+        if frame_count % 3 != 0:
+            continue
+
         rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
         results = hands_detector.process(rgb)
         left, right = [0.0] * 63, [0.0] * 63
         if results.multi_hand_landmarks and results.multi_handedness:
             for hand_landmarks, handedness in zip(results.multi_hand_landmarks, results.multi_handedness):
                 coords = []
-                for lm in hand_landmarks.landmark: coords.extend([lm.x, lm.y, lm.z])
-                if handedness.classification[0].label == "Left": left = coords
-                else: right = coords
+                for lm in hand_landmarks.landmark:
+                    coords.extend([lm.x, lm.y, lm.z])
+                if handedness.classification[0].label == "Left":
+                    left = coords
+                else:
+                    right = coords
         sequence.append(normalize_frame(np.array(left + right, dtype=np.float32)))
-        if len(sequence) >= 30: break
+        if len(sequence) >= 30:
+            break
     cap.release()
     return np.array(sequence, dtype=np.float32)
 
+
 def resample_sequence(seq: np.ndarray, target_len: int = SEQ_LEN) -> np.ndarray:
     n = seq.shape[0]
-    if n == 0: return np.zeros((target_len, FEATURE_DIM), dtype=np.float32)
-    if n == target_len: return seq
+    if n == 0:
+        return np.zeros((target_len, FEATURE_DIM), dtype=np.float32)
+    if n == target_len:
+        return seq
     indices = np.linspace(0, n - 1, target_len).astype(int)
     return seq[indices]
 
+
 # ==========================================
-# SESSION & WEBSOCKET MANAGERS
+# SESSION & WEBSOCKET MANAGER
+# (connection-id based: same email la rendu tab irundhaalum 2 connections)
 # ==========================================
 class SessionManager:
     def __init__(self):
         self.sessions: Dict[str, Dict] = {}
-        self.connections: Dict[str, Dict[str, WebSocket]] = {}
+        # session_id -> { conn_id: (user_id, websocket) }
+        self.connections: Dict[str, Dict[str, tuple]] = {}
+
     def create_session(self, session_id: str, user_id: str):
         self.sessions[session_id] = {"users": {user_id}}
-        self.connections[session_id] = {}
+        self.connections.setdefault(session_id, {})
+
     def add_user(self, session_id: str, user_id: str):
-        if session_id in self.sessions: self.sessions[session_id]["users"].add(user_id)
-    def add_connection(self, session_id: str, user_id: str, ws: WebSocket):
-        if session_id not in self.connections: self.connections[session_id] = {}
-        self.connections[session_id][user_id] = ws
-    def remove_connection(self, session_id: str, user_id: str):
-        if session_id in self.connections: self.connections[session_id].pop(user_id, None)
-    async def broadcast(self, session_id: str, message: dict, exclude_user: str = None):
+        if session_id in self.sessions:
+            self.sessions[session_id]["users"].add(user_id)
+
+    def add_connection(self, session_id: str, user_id: str, ws: WebSocket) -> str:
+        conn_id = uuid.uuid4().hex
+        # Auto-create session (Render restart aanaalum work aagum)
+        self.sessions.setdefault(session_id, {"users": set()})["users"].add(user_id)
+        self.connections.setdefault(session_id, {})[conn_id] = (user_id, ws)
+        return conn_id
+
+    def remove_connection(self, session_id: str, conn_id: str):
         if session_id in self.connections:
-            for uid, ws in self.connections[session_id].items():
-                if uid != exclude_user:
-                    try: await ws.send_text(json.dumps(message))
-                    except Exception: pass
+            self.connections[session_id].pop(conn_id, None)
+
+    def count(self, session_id: str) -> int:
+        return len(self.connections.get(session_id, {}))
+
+    async def broadcast(self, session_id: str, message: dict, exclude_conn: str = None):
+        payload = json.dumps(message)
+        for cid, (uid, ws) in list(self.connections.get(session_id, {}).items()):
+            if cid == exclude_conn:
+                continue
+            try:
+                await ws.send_text(payload)
+            except Exception:
+                pass
+
 
 manager = SessionManager()
+
 
 @app.post("/api/session/create")
 async def create_session(data: SessionCreate):
     if data.session_id:
         session_id = data.session_id
-        if session_id in manager.sessions: raise HTTPException(status_code=400, detail="Session code already in use.")
-    else: session_id = str(random.randint(1000, 9999))
+        if session_id in manager.sessions and manager.count(session_id) > 0:
+            raise HTTPException(status_code=400, detail="Session code already in use.")
+    else:
+        session_id = str(random.randint(1000, 9999))
     manager.create_session(session_id, data.user_id)
     return {"session_id": session_id}
+
 
 @app.post("/api/session/invite")
 async def invite_session(contact_email: str, current_user: User = Depends(get_current_user)):
@@ -475,96 +572,145 @@ async def invite_session(contact_email: str, current_user: User = Depends(get_cu
     manager.create_session(session_id, current_user.email)
     return {"session_id": session_id, "message": f"Invite sent to {contact_email}"}
 
+
 @app.post("/api/session/join")
 async def join_session(data: SessionJoin):
-    if data.session_id not in manager.sessions: return {"error": "Session not found"}
-    manager.add_user(data.session_id, data.user_id)
+    # Session illa na auto-create pannidrom, so "Session not found" error varadhu
+    if data.session_id not in manager.sessions:
+        manager.create_session(data.session_id, data.user_id)
+    else:
+        manager.add_user(data.session_id, data.user_id)
     return {"status": "joined"}
+
 
 @app.get("/api/session/{session_id}/status")
 async def session_status(session_id: str):
-    if session_id not in manager.sessions: return {"error": "Session not found", "user_count": 0}
-    return {"user_count": len(manager.connections.get(session_id, {})), "users": list(manager.sessions[session_id]["users"])}
+    conns = manager.connections.get(session_id, {})
+    return {
+        "user_count": len(conns),
+        "users": list({uid for uid, _ in conns.values()}),
+    }
+
 
 # ==========================================
 # AI PREDICTION ENDPOINTS
 # ==========================================
 @app.post("/api/predict-sign")
 async def predict_sign(video: UploadFile = File(...)):
-    if sequence_model is None: return {"gloss": "No model", "confidence": 0.0}
+    if sequence_model is None:
+        return {"gloss": "No model", "confidence": 0.0}
     contents = await video.read()
-    if len(contents) < 2000: return {"gloss": "Video too small", "confidence": 0.0}
+    if len(contents) < 2000:
+        return {"gloss": "Video too small", "confidence": 0.0}
     with tempfile.NamedTemporaryFile(suffix=".mp4", delete=False) as tmp:
         tmp.write(contents)
         tmp_path = tmp.name
-    try: raw_seq = extract_landmarks_from_video(tmp_path)
-    finally: os.remove(tmp_path)
-    
-    if raw_seq.shape[0] == 0: return {"gloss": "No sign", "confidence": 0.0}
+    try:
+        raw_seq = extract_landmarks_from_video(tmp_path)
+    finally:
+        os.remove(tmp_path)
+
+    if raw_seq.shape[0] == 0:
+        return {"gloss": "No sign", "confidence": 0.0}
     non_zero = np.any(raw_seq != 0, axis=1).sum()
-    if non_zero / raw_seq.shape[0] < 0.2: return {"gloss": "No hand", "confidence": 0.0}
-    
+    if non_zero / raw_seq.shape[0] < 0.2:
+        return {"gloss": "No hand", "confidence": 0.0}
+
     motion_variance = np.var(raw_seq, axis=0).mean()
-    if motion_variance < 0.0001: return {"gloss": "No motion", "confidence": 0.0, "reason": "static_hand"}
-    
+    if motion_variance < 0.0001:
+        return {"gloss": "No motion", "confidence": 0.0, "reason": "static_hand"}
+
     seq = resample_sequence(raw_seq, SEQ_LEN)
     tensor = torch.tensor(seq, dtype=torch.float32).unsqueeze(0)
     with torch.no_grad():
         probs = torch.softmax(sequence_model(tensor), dim=1)[0]
         pred_idx = int(torch.argmax(probs))
         confidence = float(probs[pred_idx])
-    if confidence < 0.50: return {"gloss": "Low confidence", "confidence": round(confidence, 2)}
+    if confidence < 0.50:
+        return {"gloss": "Low confidence", "confidence": round(confidence, 2)}
     return {"gloss": sequence_labels[pred_idx].upper(), "confidence": round(confidence, 2)}
+
 
 @app.post("/api/translate-gloss")
 async def translate_gloss(request: TranslateRequest):
     gloss_text = request.gloss.strip().upper()
-    if not gloss_text: return {"english": ""}
-    if " " not in gloss_text: return {"english": gloss_text.capitalize()}
+    if not gloss_text:
+        return {"english": ""}
+    if " " not in gloss_text:
+        return {"english": gloss_text.capitalize()}
     try:
+        if groq_client is None:
+            raise RuntimeError("GROQ_API_KEY missing")
         chat = groq_client.chat.completions.create(
-            messages=[{"role": "system", "content": "Convert ISL Gloss to grammatically correct English."}, {"role": "user", "content": gloss_text}],
-            model="llama3-8b-8192", temperature=0.3,
+            messages=[
+                {"role": "system", "content": "Convert ISL Gloss to grammatically correct English."},
+                {"role": "user", "content": gloss_text},
+            ],
+            model="llama-3.1-8b-instant",  # llama3-8b-8192 Groq la deprecated
+            temperature=0.3,
         )
         return {"english": chat.choices[0].message.content.strip()}
     except Exception:
         return {"english": gloss_to_english.translate(request.gloss)}
+
 
 @app.post("/api/english-to-isl")
 async def english_to_isl(request: EnglishRequest):
     gloss = english_to_gloss.translate(request.text)
     return {"gloss": gloss, "videos": [f"{w}.mp4" for w in gloss.split()]}
 
+
+# ==========================================
+# WEBSOCKET
+# ==========================================
 @app.websocket("/ws/{session_id}/{user_id}")
 async def websocket_endpoint(websocket: WebSocket, session_id: str, user_id: str, db: Session = Depends(get_db)):
     await websocket.accept()
-    
+
     user = db.query(User).filter(User.email == user_id).first()
     partner_pic = user.profile_pic if user else None
     partner_name = user.name if user else user_id
-    
-    manager.add_connection(session_id, user_id, websocket)
-    
-    await manager.broadcast(session_id, {
-        "type": "system",
-        "text": f"{partner_name} joined the chat.",
-        "partner_name": partner_name,
-        "partner_pic": partner_pic,
-    }, exclude_user=user_id)
-    
+
+    conn_id = manager.add_connection(session_id, user_id, websocket)
+
+    await manager.broadcast(
+        session_id,
+        {
+            "type": "system",
+            "text": f"{partner_name} joined the chat.",
+            "partner_name": partner_name,
+            "partner_pic": partner_pic,
+            "user_count": manager.count(session_id),
+        },
+        exclude_conn=conn_id,
+    )
+
     try:
         while True:
             data = await websocket.receive_text()
-            message = json.loads(data)
+            try:
+                message = json.loads(data)
+            except json.JSONDecodeError:
+                message = {"text": data}
             message["sender"] = user_id
             message["type"] = "chat"
-            await manager.broadcast(session_id, message, exclude_user=user_id)
+            await manager.broadcast(session_id, message, exclude_conn=conn_id)
     except WebSocketDisconnect:
-        manager.remove_connection(session_id, user_id)
-        await manager.broadcast(session_id, {
-            "type": "system", 
-            "text": f"{partner_name} left.",
-        }, exclude_user=user_id)
-        
+        pass
+    except Exception as e:
+        print(f"WS error ({session_id}/{user_id}): {e}")
+    finally:
+        manager.remove_connection(session_id, conn_id)
+        await manager.broadcast(
+            session_id,
+            {
+                "type": "system",
+                "text": f"{partner_name} left.",
+                "user_count": manager.count(session_id),
+            },
+            exclude_conn=conn_id,
+        )
+
+
 if __name__ == "__main__":
     uvicorn.run(app, host="0.0.0.0", port=8000)
