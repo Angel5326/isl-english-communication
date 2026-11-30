@@ -418,6 +418,7 @@ class SaveChatRequest(BaseModel):
     text: str
 
 # --- CHAT HISTORY ENDPOINTS ---
+# --- CHAT HISTORY ENDPOINTS (REPLACE THESE 3 FUNCTIONS) ---
 @app.post("/api/chat/save")
 def save_chat(data: SaveChatRequest, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     msg = ChatHistory(
@@ -432,12 +433,16 @@ def save_chat(data: SaveChatRequest, current_user: User = Depends(get_current_us
     return {"status": "saved"}
 
 @app.get("/api/chat/history")
-def get_history(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    # Fetches all messages sent to or received by this user
-    history = db.query(ChatHistory).filter(
+def get_history(session_id: str = None, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    # If session_id is passed, get only that session's history. Else, get all.
+    query = db.query(ChatHistory).filter(
         (ChatHistory.sender_email == current_user.email) | 
         (ChatHistory.receiver_email == current_user.email)
-    ).order_by(ChatHistory.timestamp.desc()).all()
+    )
+    if session_id:
+        query = query.filter(ChatHistory.session_id == session_id)
+        
+    history = query.order_by(ChatHistory.timestamp.desc()).all()
     
     return [
         {
@@ -453,9 +458,7 @@ def get_history(current_user: User = Depends(get_current_user), db: Session = De
 @app.delete("/api/chat/history/{msg_id}")
 def delete_single_message(msg_id: int, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     msg = db.query(ChatHistory).filter(ChatHistory.id == msg_id).first()
-    if not msg:
-        raise HTTPException(status_code=404, detail="Message not found")
-    # Security check: Only sender or receiver can delete
+    if not msg: raise HTTPException(status_code=404, detail="Message not found")
     if msg.sender_email != current_user.email and msg.receiver_email != current_user.email:
         raise HTTPException(status_code=403, detail="Not authorized")
     
@@ -565,6 +568,7 @@ async def websocket_endpoint(websocket: WebSocket, session_id: str, user_id: str
         "partner_name": partner_name,
         "partner_pic": partner_pic,
     }, exclude_user=user_id)
+    
     
     try:
         while True:

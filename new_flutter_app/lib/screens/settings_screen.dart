@@ -45,11 +45,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             subtitle: const Text('Toggle app theme', style: TextStyle(color: Colors.white54)),
             value: _isDarkMode,
             activeColor: const Color(0xFF06B6D4),
-            onChanged: (val) {
-              _isDarkMode = val;
-              _saveSetting('dark_mode', val);
-              // Note: To apply globally, use a ThemeProvider (Provider package) in main.dart
-            },
+            onChanged: (val) { _isDarkMode = val; _saveSetting('dark_mode', val); },
           ),
           SwitchListTile(
             title: const Text('Voice Output (TTS)', style: TextStyle(color: Colors.white)),

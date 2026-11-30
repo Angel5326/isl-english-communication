@@ -25,24 +25,19 @@ class _AccountScreenState extends State<AccountScreen> {
   Future<void> _loadProfile() async {
     final prefs = await SharedPreferences.getInstance();
     _token = prefs.getString('token');
-
     if (_token == null) return;
 
-    try {
-      final res = await http.get(
-        Uri.parse('https://handy-talk.onrender.com/api/user/profile'),
-        headers: {'Authorization': 'Bearer $_token'},
-      );
-      if (res.statusCode == 200) {
-        final data = jsonDecode(res.body);
-        setState(() {
-          _nameController.text = data['name'] ?? '';
-          _email = data['email']; // Get email directly from DB
-          _picController.text = data['profile_pic'] ?? '';
-        });
-      }
-    } catch (e) {
-      debugPrint('Error loading profile: $e');
+    final res = await http.get(
+      Uri.parse('https://handy-talk.onrender.com/api/user/profile'),
+      headers: {'Authorization': 'Bearer $_token'},
+    );
+    if (res.statusCode == 200) {
+      final data = jsonDecode(res.body);
+      setState(() {
+        _nameController.text = data['name'] ?? '';
+        _email = data['email'];
+        _picController.text = data['profile_pic'] ?? '';
+      });
     }
   }
 
@@ -92,8 +87,8 @@ class _AccountScreenState extends State<AccountScreen> {
               TextField(
                 controller: _picController,
                 style: const TextStyle(color: Colors.white),
-                decoration: const InputDecoration(labelText: 'Profile Picture URL (Optional)', border: OutlineInputBorder()),
-                onChanged: (val) => setState(() {}),
+                decoration: const InputDecoration(labelText: 'Profile Picture URL (e.g., from Google)', border: OutlineInputBorder()),
+                onChanged: (val) => setState(() {}), // Updates the avatar instantly
               ),
               const SizedBox(height: 16),
               TextField(

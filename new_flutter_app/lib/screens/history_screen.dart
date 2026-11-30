@@ -83,7 +83,6 @@ class _HistoryScreenState extends State<HistoryScreen> {
               itemCount: _history.length,
               itemBuilder: (ctx, i) {
                 final msg = _history[i];
-                bool isMe = msg['sender'] == _token; // Basic check, better to compare with email
                 return Card(
                   color: Colors.white.withOpacity(0.05),
                   margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),

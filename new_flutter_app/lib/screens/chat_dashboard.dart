@@ -13,7 +13,7 @@ import '../services/camera_service.dart';
 
 class ChatDashboard extends StatefulWidget {
   final String? initialSessionId;
-  final String? partnerEmail; // Added to track partner
+  final String? partnerEmail; 
 
   const ChatDashboard({super.key, this.initialSessionId, this.partnerEmail});
 
@@ -24,13 +24,11 @@ class ChatDashboard extends StatefulWidget {
 class _ChatDashboardState extends State<ChatDashboard> with TickerProviderStateMixin {
   static const String _baseUrl = 'https://handy-talk.onrender.com';
 
-  // --- Colors ---
   static const Color bgColor = Color(0xFF0B0F19);
   static const Color primaryBlue = Color(0xFF6366F1);
   static const Color accentCyan = Color(0xFF06B6D4);
   static const Color successGreen = Color(0xFF10B981);
 
-  // --- Session state ---
   String _sessionId = '';
   String _userId = '';
   String _myName = '';
@@ -39,7 +37,6 @@ class _ChatDashboardState extends State<ChatDashboard> with TickerProviderStateM
   int _userCount = 1;
   Timer? _statusTimer;
 
-  // --- Role State ---
   bool _isRoleSelected = false;
   String _mode = 'sign';
 
@@ -49,7 +46,6 @@ class _ChatDashboardState extends State<ChatDashboard> with TickerProviderStateM
 
   WebSocketChannel? _channel;
 
-  // --- Sign detection ---
   CameraService? _cameraService;
   String _predictedGloss = 'Waiting...';
 
@@ -57,30 +53,24 @@ class _ChatDashboardState extends State<ChatDashboard> with TickerProviderStateM
   String _partnerName = 'Partner';
   String? _partnerPic;
 
-  // --- Sentence Building ---
   List<String> _sentenceWords = [];
   String _lastDetectedWord = '';
   DateTime _lastDetectionTime = DateTime.now();
 
-  // --- Incoming message ---
   Map<String, dynamic>? _latestIncoming;
 
-  // --- Video playback ---
   VideoPlayerController? _videoController;
   List<String> _videoQueue = [];
   int _videoIndex = 0;
   bool _videoNotFound = false;
 
-  // --- Speech to Text ---
   final stt.SpeechToText _speech = stt.SpeechToText();
   bool _isListening = false;
   bool _speechEnabled = false;
 
-  // --- TTS ---
   final FlutterTts _flutterTts = FlutterTts();
   bool _ttsEnabled = true;
 
-  // --- Animation Controllers ---
   late AnimationController _scanController;
   late AnimationController _floatController;
 
@@ -108,11 +98,9 @@ class _ChatDashboardState extends State<ChatDashboard> with TickerProviderStateM
   Future<void> _loadUserDetails() async {
     final prefs = await SharedPreferences.getInstance();
     _myName = prefs.getString('name') ?? 'User';
-    // We use the actual email from shared preferences for the WebSocket ID
     _userId = prefs.getString('email') ?? 'user_${DateTime.now().millisecondsSinceEpoch}';
   }
 
-  // --- TTS LOGIC ---
   void _initTts() async {
     final prefs = await SharedPreferences.getInstance();
     _ttsEnabled = prefs.getBool('tts_enabled') ?? true;
@@ -126,7 +114,6 @@ class _ChatDashboardState extends State<ChatDashboard> with TickerProviderStateM
     }
   }
 
-  // --- SPEECH TO TEXT LOGIC ---
   void _initSpeech() async {
     try {
       _speechEnabled = await _speech.initialize(
@@ -141,19 +128,12 @@ class _ChatDashboardState extends State<ChatDashboard> with TickerProviderStateM
 
   void _startListening() async {
     if (!_speechEnabled) {
-      _showError('Speech recognition not available on this browser.');
+      _showError('Speech recognition not available.');
       return;
     }
-
     _textController.clear();
     setState(() => _isListening = true);
-
-    await _speech.listen(
-      onResult: _onSpeechResult,
-      listenFor: const Duration(seconds: 30),
-      pauseFor: const Duration(seconds: 3),
-      localeId: 'en_US',
-    );
+    await _speech.listen(onResult: _onSpeechResult, listenFor: const Duration(seconds: 30));
   }
 
   void _stopListening() async {
@@ -162,15 +142,9 @@ class _ChatDashboardState extends State<ChatDashboard> with TickerProviderStateM
   }
 
   void _onSpeechResult(SpeechRecognitionResult result) {
-    setState(() {
-      _textController.text = result.recognizedWords;
-    });
-    if (result.finalResult) {
-      setState(() => _isListening = false);
-    }
+    setState(() => _textController.text = result.recognizedWords);
+    if (result.finalResult) setState(() => _isListening = false);
   }
-
-  // ================= SESSION LOGIC =================
 
   Future<void> _createNewSession() async {
     setState(() => _isJoining = true);
@@ -234,10 +208,7 @@ class _ChatDashboardState extends State<ChatDashboard> with TickerProviderStateM
       _mode = role;
       _isRoleSelected = true;
     });
-    
-    if (_mode == 'sign') {
-      await _initCameraIfNeeded();
-    }
+    if (_mode == 'sign') await _initCameraIfNeeded();
   }
 
   void _showError(String msg) {
@@ -246,8 +217,6 @@ class _ChatDashboardState extends State<ChatDashboard> with TickerProviderStateM
       SnackBar(content: Text(msg), backgroundColor: Colors.redAccent, behavior: SnackBarBehavior.floating)
     );
   }
-
-  // ================= WEBSOCKET =================
 
   void _connectWebSocket() {
     _channel = WebSocketChannel.connect(Uri.parse('wss://handy-talk.onrender.com/ws/$_sessionId/$_userId'));
@@ -278,6 +247,13 @@ class _ChatDashboardState extends State<ChatDashboard> with TickerProviderStateM
           List<String> words = (message['gloss'] as String? ?? '').split(' ').where((w) => w.isNotEmpty).toList();
           _playVideoSequence(words);
         }
+
+        // --- Save Incoming Message to History ---
+        if (message['kind'] == 'sign') {
+          _saveChatHistory(message['english']);
+        } else if (message['kind'] == 'speak') {
+          _saveChatHistory(message['text']);
+        }
       },
       onError: (error) => setState(() => _isConnected = false),
       onDone: () => setState(() => _isConnected = false),
@@ -301,8 +277,6 @@ class _ChatDashboardState extends State<ChatDashboard> with TickerProviderStateM
       } catch (_) {}
     });
   }
-
-  // ================= SIGN MODE =================
 
   Future<void> _initCameraIfNeeded() async {
     if (_cameraService != null) return;
@@ -354,11 +328,8 @@ class _ChatDashboardState extends State<ChatDashboard> with TickerProviderStateM
       'timestamp': DateTime.now().toIso8601String(),
     });
 
-    // Save Chat History
     _saveChatHistory(english);
   }
-
-  // ================= SPEAK MODE =================
 
   Future<void> _sendTextMessage() async {
     if (_textController.text.trim().isEmpty) return;
@@ -387,7 +358,6 @@ class _ChatDashboardState extends State<ChatDashboard> with TickerProviderStateM
         'timestamp': DateTime.now().toIso8601String(),
       });
 
-      // Save Chat History
       _saveChatHistory(text);
     } catch (e) {
       _showError('Error sending: $e');
@@ -405,7 +375,7 @@ class _ChatDashboardState extends State<ChatDashboard> with TickerProviderStateM
         headers: {'Content-Type': 'application/json', 'Authorization': 'Bearer $token'},
         body: jsonEncode({
           'session_id': _sessionId,
-          'receiver_email': widget.partnerEmail ?? 'partner', // Fallback
+          'receiver_email': widget.partnerEmail ?? 'partner', 
           'text': text
         }),
       );
@@ -413,8 +383,6 @@ class _ChatDashboardState extends State<ChatDashboard> with TickerProviderStateM
       debugPrint('Failed to save chat history: $e');
     }
   }
-
-  // ================= VIDEO PLAYBACK =================
 
   void _playVideoSequence(List<String> glossWords) {
     _videoController?.dispose();
@@ -470,17 +438,12 @@ class _ChatDashboardState extends State<ChatDashboard> with TickerProviderStateM
     super.dispose();
   }
 
-  // ================= UI ROUTING =================
-
   @override
   Widget build(BuildContext context) {
     return Theme(
       data: ThemeData.dark().copyWith(
         scaffoldBackgroundColor: bgColor,
-        colorScheme: const ColorScheme.dark().copyWith(
-          primary: primaryBlue,
-          secondary: accentCyan,
-        ),
+        colorScheme: const ColorScheme.dark().copyWith(primary: primaryBlue, secondary: accentCyan),
       ),
       child: _sessionId.isEmpty 
           ? _buildStartScreen() 
@@ -488,25 +451,15 @@ class _ChatDashboardState extends State<ChatDashboard> with TickerProviderStateM
     );
   }
 
-  // ================= ROLE SELECTION SCREEN =================
   Widget _buildRoleSelectionScreen() {
     return Scaffold(
       body: Container(
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            colors: [Color(0xFF0B0F19), Color(0xFF17153B)],
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-          ),
-        ),
+        decoration: const BoxDecoration(gradient: LinearGradient(colors: [Color(0xFF0B0F19), Color(0xFF17153B)], begin: Alignment.topLeft, end: Alignment.bottomRight)),
         child: Center(
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              const Text(
-                'How do you want to communicate?',
-                style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: Colors.white),
-              ),
+              const Text('How do you want to communicate?', style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: Colors.white)),
               const SizedBox(height: 40),
               Row(
                 mainAxisAlignment: MainAxisAlignment.center,
@@ -514,42 +467,22 @@ class _ChatDashboardState extends State<ChatDashboard> with TickerProviderStateM
                   GestureDetector(
                     onTap: () => _selectRole('sign'),
                     child: Container(
-                      width: 150,
-                      height: 200,
-                      margin: const EdgeInsets.symmetric(horizontal: 16),
-                      decoration: BoxDecoration(
-                        color: primaryBlue.withOpacity(0.1),
-                        borderRadius: BorderRadius.circular(24),
-                        border: Border.all(color: primaryBlue, width: 2),
-                      ),
+                      width: 150, height: 200, margin: const EdgeInsets.symmetric(horizontal: 16),
+                      decoration: BoxDecoration(color: primaryBlue.withOpacity(0.1), borderRadius: BorderRadius.circular(24), border: Border.all(color: primaryBlue, width: 2)),
                       child: Column(
                         mainAxisAlignment: MainAxisAlignment.center,
-                        children: const [
-                          Icon(Icons.sign_language, size: 60, color: primaryBlue),
-                          SizedBox(height: 16),
-                          Text('I want to Sign', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.white)),
-                        ],
+                        children: const [Icon(Icons.sign_language, size: 60, color: primaryBlue), SizedBox(height: 16), Text('I want to Sign', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.white))],
                       ),
                     ),
                   ),
                   GestureDetector(
                     onTap: () => _selectRole('speak'),
                     child: Container(
-                      width: 150,
-                      height: 200,
-                      margin: const EdgeInsets.symmetric(horizontal: 16),
-                      decoration: BoxDecoration(
-                        color: accentCyan.withOpacity(0.1),
-                        borderRadius: BorderRadius.circular(24),
-                        border: Border.all(color: accentCyan, width: 2),
-                      ),
+                      width: 150, height: 200, margin: const EdgeInsets.symmetric(horizontal: 16),
+                      decoration: BoxDecoration(color: accentCyan.withOpacity(0.1), borderRadius: BorderRadius.circular(24), border: Border.all(color: accentCyan, width: 2)),
                       child: Column(
                         mainAxisAlignment: MainAxisAlignment.center,
-                        children: const [
-                          Icon(Icons.text_fields, size: 60, color: accentCyan),
-                          SizedBox(height: 16),
-                          Text('I want to Speak', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.white)),
-                        ],
+                        children: const [Icon(Icons.text_fields, size: 60, color: accentCyan), SizedBox(height: 16), Text('I want to Speak', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.white))],
                       ),
                     ),
                   ),
@@ -562,17 +495,10 @@ class _ChatDashboardState extends State<ChatDashboard> with TickerProviderStateM
     );
   }
 
-  // ================= START SCREEN =================
   Widget _buildStartScreen() {
     return Scaffold(
       body: Container(
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            colors: [Color(0xFF0B0F19), Color(0xFF17153B), Color(0xFF0B0F19)],
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-          ),
-        ),
+        decoration: const BoxDecoration(gradient: LinearGradient(colors: [Color(0xFF0B0F19), Color(0xFF17153B), Color(0xFF0B0F19)], begin: Alignment.topLeft, end: Alignment.bottomRight)),
         child: Center(
           child: SingleChildScrollView(
             padding: const EdgeInsets.all(24.0),
@@ -581,36 +507,15 @@ class _ChatDashboardState extends State<ChatDashboard> with TickerProviderStateM
               child: BackdropFilter(
                 filter: ImageFilter.blur(sigmaX: 15, sigmaY: 15),
                 child: Container(
-                  width: double.infinity,
-                  constraints: const BoxConstraints(maxWidth: 420),
-                  padding: const EdgeInsets.all(40),
-                  decoration: BoxDecoration(
-                    color: Colors.white.withOpacity(0.03),
-                    borderRadius: BorderRadius.circular(32),
-                    border: Border.all(color: Colors.white.withOpacity(0.1), width: 1.5),
-                  ),
+                  width: double.infinity, constraints: const BoxConstraints(maxWidth: 420), padding: const EdgeInsets.all(40),
+                  decoration: BoxDecoration(color: Colors.white.withOpacity(0.03), borderRadius: BorderRadius.circular(32), border: Border.all(color: Colors.white.withOpacity(0.1), width: 1.5)),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       AnimatedBuilder(
                         animation: _floatController,
-                        builder: (context, child) {
-                          return Transform.translate(
-                            offset: Offset(0, -8 + (8 * _floatController.value)),
-                            child: child,
-                          );
-                        },
-                        child: Container(
-                          padding: const EdgeInsets.all(20),
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: primaryBlue.withOpacity(0.1),
-                            boxShadow: [
-                              BoxShadow(color: primaryBlue.withOpacity(0.2), blurRadius: 30, spreadRadius: 10)
-                            ],
-                          ),
-                          child: const Icon(Icons.sign_language, size: 60, color: primaryBlue),
-                        ),
+                        builder: (context, child) => Transform.translate(offset: Offset(0, -8 + (8 * _floatController.value)), child: child),
+                        child: Container(padding: const EdgeInsets.all(20), decoration: BoxDecoration(shape: BoxShape.circle, color: primaryBlue.withOpacity(0.1), boxShadow: [BoxShadow(color: primaryBlue.withOpacity(0.2), blurRadius: 30, spreadRadius: 10)]), child: const Icon(Icons.sign_language, size: 60, color: primaryBlue)),
                       ),
                       const SizedBox(height: 24),
                       const Text('Handy Talk', style: TextStyle(fontSize: 34, fontWeight: FontWeight.w900, letterSpacing: 1.5, color: Colors.white)),
@@ -618,69 +523,16 @@ class _ChatDashboardState extends State<ChatDashboard> with TickerProviderStateM
                       Text('Real-time ISL Communication', style: TextStyle(color: Colors.white.withOpacity(0.5), fontSize: 16, letterSpacing: 1.2)),
                       const SizedBox(height: 48),
                       TextField(
-                        controller: _joinController,
-                        focusNode: _joinFocusNode,
-                        textAlign: TextAlign.center,
-                        keyboardType: TextInputType.number,
-                        maxLength: 4,
+                        controller: _joinController, focusNode: _joinFocusNode, textAlign: TextAlign.center, keyboardType: TextInputType.number, maxLength: 4,
                         style: const TextStyle(fontSize: 32, letterSpacing: 16, fontWeight: FontWeight.bold, color: Colors.white),
-                        decoration: InputDecoration(
-                          counterText: "",
-                          hintText: '----',
-                          hintStyle: TextStyle(color: Colors.white.withOpacity(0.1), letterSpacing: 16),
-                          filled: true,
-                          fillColor: Colors.black.withOpacity(0.4),
-                          contentPadding: const EdgeInsets.symmetric(vertical: 20),
-                          enabledBorder: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(20),
-                            borderSide: BorderSide(color: Colors.white.withOpacity(0.1)),
-                          ),
-                          focusedBorder: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(20),
-                            borderSide: const BorderSide(color: accentCyan, width: 2),
-                          ),
-                        ),
+                        decoration: InputDecoration(counterText: "", hintText: '----', hintStyle: TextStyle(color: Colors.white.withOpacity(0.1), letterSpacing: 16), filled: true, fillColor: Colors.black.withOpacity(0.4), contentPadding: const EdgeInsets.symmetric(vertical: 20), enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(20), borderSide: BorderSide(color: Colors.white.withOpacity(0.1))), focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(20), borderSide: const BorderSide(color: accentCyan, width: 2))),
                       ),
                       const SizedBox(height: 32),
-                      if (_isJoining)
-                        const CircularProgressIndicator(color: accentCyan)
+                      if (_isJoining) const CircularProgressIndicator(color: accentCyan)
                       else ...[
-                        SizedBox(
-                          width: double.infinity,
-                          height: 56,
-                          child: ElevatedButton(
-                            onPressed: () {
-                              String sid = _joinController.text.trim();
-                              if (sid.length == 4) {
-                                _joinFocusNode.unfocus();
-                                _joinSession(sid);
-                              } else {
-                                _showError('Please enter a 4-digit code');
-                              }
-                            },
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: primaryBlue,
-                              foregroundColor: Colors.white,
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-                            ),
-                            child: const Text('Join Session', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-                          ),
-                        ),
+                        SizedBox(width: double.infinity, height: 56, child: ElevatedButton(onPressed: () { String sid = _joinController.text.trim(); if (sid.length == 4) { _joinFocusNode.unfocus(); _joinSession(sid); } else { _showError('Please enter a 4-digit code'); } }, style: ElevatedButton.styleFrom(backgroundColor: primaryBlue, foregroundColor: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20))), child: const Text('Join Session', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)))),
                         const SizedBox(height: 16),
-                        SizedBox(
-                          width: double.infinity,
-                          height: 56,
-                          child: OutlinedButton(
-                            onPressed: _createNewSession,
-                            style: OutlinedButton.styleFrom(
-                              foregroundColor: Colors.white,
-                              side: const BorderSide(color: accentCyan, width: 1.5),
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-                              backgroundColor: accentCyan.withOpacity(0.05),
-                            ),
-                            child: const Text('Create New Session', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-                          ),
-                        ),
+                        SizedBox(width: double.infinity, height: 56, child: OutlinedButton(onPressed: _createNewSession, style: OutlinedButton.styleFrom(foregroundColor: Colors.white, side: const BorderSide(color: accentCyan, width: 1.5), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)), backgroundColor: accentCyan.withOpacity(0.05)), child: const Text('Create New Session', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)))),
                       ]
                     ],
                   ),
@@ -693,30 +545,20 @@ class _ChatDashboardState extends State<ChatDashboard> with TickerProviderStateM
     );
   }
 
-  // ================= MAIN SCREEN =================
-
   Widget _buildMainScreen() {
     return Scaffold(
       appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        elevation: 0,
+        backgroundColor: Colors.transparent, elevation: 0,
         title: Row(
           children: [
             _buildPulsingDot(), 
             const SizedBox(width: 12),
-            // --- PARTNER PROFILE PIC ---
             CircleAvatar(
-              radius: 18,
-              backgroundColor: primaryBlue,
-              backgroundImage: _partnerPic != null && _partnerPic!.isNotEmpty 
-                  ? NetworkImage(_partnerPic!) 
-                  : null,
-              child: _partnerPic == null || _partnerPic!.isEmpty 
-                  ? const Icon(Icons.person, color: Colors.white, size: 20) 
-                  : null,
+              radius: 18, backgroundColor: primaryBlue,
+              backgroundImage: _partnerPic != null && _partnerPic!.isNotEmpty ? NetworkImage(_partnerPic!) : null,
+              child: _partnerPic == null || _partnerPic!.isEmpty ? const Icon(Icons.person, color: Colors.white, size: 20) : null,
             ),
             const SizedBox(width: 10),
-            // --- PARTNER NAME & SESSION CODE ---
             Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -727,44 +569,16 @@ class _ChatDashboardState extends State<ChatDashboard> with TickerProviderStateM
           ],
         ),
         actions: [
-          IconButton(
-            icon: const Icon(Icons.swap_horiz, color: Colors.white70),
-            tooltip: 'Switch Mode',
-            onPressed: () {
-              setState(() {
-                _isRoleSelected = false;
-                if (_mode == 'sign') _cameraService?.pause();
-              });
-            },
-          ),
-          Container(
-            margin: const EdgeInsets.only(right: 16),
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-            decoration: BoxDecoration(color: Colors.white.withOpacity(0.1), borderRadius: BorderRadius.circular(20)),
-            child: Row(
-              children: [
-                const Icon(Icons.people, size: 16, color: Colors.white70),
-                const SizedBox(width: 6),
-                Text('$_userCount', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-              ],
-            ),
-          ),
+          IconButton(icon: const Icon(Icons.swap_horiz, color: Colors.white70), tooltip: 'Switch Mode', onPressed: () { setState(() { _isRoleSelected = false; if (_mode == 'sign') _cameraService?.pause(); }); }),
+          Container(margin: const EdgeInsets.only(right: 16), padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6), decoration: BoxDecoration(color: Colors.white.withOpacity(0.1), borderRadius: BorderRadius.circular(20)), child: Row(children: [const Icon(Icons.people, size: 16, color: Colors.white70), const SizedBox(width: 6), Text('$_userCount', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold))])),
         ],
       ),
       body: Column(
         children: [
           const SizedBox(height: 16),
-          Expanded(
-            flex: 3,
-            child: _mode == 'sign' 
-                ? _buildSignInput() 
-                : _buildSpeakInput(),
-          ),
+          Expanded(flex: 3, child: _mode == 'sign' ? _buildSignInput() : _buildSpeakInput()),
           const SizedBox(height: 16),
-          Expanded(
-            flex: 2,
-            child: _buildIncomingPanel(),
-          ),
+          Expanded(flex: 2, child: _buildIncomingPanel()),
         ],
       ),
     );
@@ -772,24 +586,11 @@ class _ChatDashboardState extends State<ChatDashboard> with TickerProviderStateM
 
   Widget _buildPulsingDot() {
     return TweenAnimationBuilder<double>(
-      tween: Tween(begin: 0.5, end: 1.0),
-      duration: const Duration(milliseconds: 800),
-      curve: Curves.easeInOut,
-      builder: (context, value, child) {
-        return Container(
-          width: 12,
-          height: 12,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            color: (_isConnected ? successGreen : Colors.redAccent).withOpacity(value),
-            boxShadow: [BoxShadow(color: (_isConnected ? successGreen : Colors.redAccent).withOpacity(0.5 * value), blurRadius: 10, spreadRadius: 2)],
-          ),
-        );
-      },
+      tween: Tween(begin: 0.5, end: 1.0), duration: const Duration(milliseconds: 800), curve: Curves.easeInOut,
+      builder: (context, value, child) => Container(width: 12, height: 12, decoration: BoxDecoration(shape: BoxShape.circle, color: (_isConnected ? successGreen : Colors.redAccent).withOpacity(value), boxShadow: [BoxShadow(color: (_isConnected ? successGreen : Colors.redAccent).withOpacity(0.5 * value), blurRadius: 10, spreadRadius: 2)])),
     );
   }
 
-  // --- SIGN INPUT ---
   Widget _buildSignInput() {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 24),
@@ -797,78 +598,26 @@ class _ChatDashboardState extends State<ChatDashboard> with TickerProviderStateM
         children: [
           Expanded(
             child: Container(
-              width: double.infinity,
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(24),
-                border: Border.all(color: accentCyan.withOpacity(0.3), width: 2),
-                boxShadow: [BoxShadow(color: accentCyan.withOpacity(0.1), blurRadius: 20, spreadRadius: 2)],
-              ),
+              width: double.infinity, decoration: BoxDecoration(borderRadius: BorderRadius.circular(24), border: Border.all(color: accentCyan.withOpacity(0.3), width: 2), boxShadow: [BoxShadow(color: accentCyan.withOpacity(0.1), blurRadius: 20, spreadRadius: 2)]),
               clipBehavior: Clip.antiAlias,
               child: Stack(
                 children: [
-                  Positioned.fill(
-                    child: _cameraService != null && _cameraService!.isInitialized
-                        ? FittedBox(
-                            fit: BoxFit.cover,
-                            child: SizedBox(
-                              width: 640,
-                              height: 480,
-                              child: _cameraService!.buildPreview(),
-                            ),
-                          )
-                        : const Center(child: CircularProgressIndicator(color: accentCyan)),
-                  ),
-                  AnimatedBuilder(
-                    animation: _scanController,
-                    builder: (context, child) {
-                      return Positioned(
-                        top: _scanController.value * 400,
-                        left: 0,
-                        right: 0,
-                        child: Container(
-                          height: 2,
-                          decoration: BoxDecoration(
-                            gradient: LinearGradient(colors: [Colors.transparent, accentCyan.withOpacity(0.8), Colors.transparent]),
-                            boxShadow: [BoxShadow(color: accentCyan.withOpacity(0.5), blurRadius: 10, spreadRadius: 2)],
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-                  _buildCornerBracket(Alignment.topLeft),
-                  _buildCornerBracket(Alignment.topRight),
-                  _buildCornerBracket(Alignment.bottomLeft),
-                  _buildCornerBracket(Alignment.bottomRight),
+                  Positioned.fill(child: _cameraService != null && _cameraService!.isInitialized ? FittedBox(fit: BoxFit.cover, child: SizedBox(width: 640, height: 480, child: _cameraService!.buildPreview())) : const Center(child: CircularProgressIndicator(color: accentCyan))),
+                  AnimatedBuilder(animation: _scanController, builder: (context, child) => Positioned(top: _scanController.value * 400, left: 0, right: 0, child: Container(height: 2, decoration: BoxDecoration(gradient: LinearGradient(colors: [Colors.transparent, accentCyan.withOpacity(0.8), Colors.transparent]), boxShadow: [BoxShadow(color: accentCyan.withOpacity(0.5), blurRadius: 10, spreadRadius: 2)])))),
+                  _buildCornerBracket(Alignment.topLeft), _buildCornerBracket(Alignment.topRight), _buildCornerBracket(Alignment.bottomLeft), _buildCornerBracket(Alignment.bottomRight),
                 ],
               ),
             ),
           ),
           const SizedBox(height: 16),
           AnimatedContainer(
-            duration: const Duration(milliseconds: 300),
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-            decoration: BoxDecoration(
-              color: Colors.white.withOpacity(0.05),
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: _predictedGloss != 'Waiting...' ? successGreen.withOpacity(0.5) : Colors.transparent),
-            ),
+            duration: const Duration(milliseconds: 300), padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+            decoration: BoxDecoration(color: Colors.white.withOpacity(0.05), borderRadius: BorderRadius.circular(16), border: Border.all(color: _predictedGloss != 'Waiting...' ? successGreen.withOpacity(0.5) : Colors.transparent)),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Expanded(
-                  child: Text(
-                    'Detected: $_predictedGloss',
-                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: _predictedGloss != 'Waiting...' ? successGreen : Colors.white54),
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-                IconButton(
-                  icon: const Icon(Icons.refresh, color: Colors.redAccent),
-                  onPressed: () {
-                    setState(() { _sentenceWords.clear(); _predictedGloss = 'Waiting...'; _lastDetectedWord = ''; });
-                    _sendRaw({'kind': 'sign', 'gloss': '', 'english': '', 'timestamp': DateTime.now().toIso8601String()});
-                  },
-                ),
+                Expanded(child: Text('Detected: $_predictedGloss', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: _predictedGloss != 'Waiting...' ? successGreen : Colors.white54), overflow: TextOverflow.ellipsis)),
+                IconButton(icon: const Icon(Icons.refresh, color: Colors.redAccent), onPressed: () { setState(() { _sentenceWords.clear(); _predictedGloss = 'Waiting...'; _lastDetectedWord = ''; }); _sendRaw({'kind': 'sign', 'gloss': '', 'english': '', 'timestamp': DateTime.now().toIso8601String()}); }),
               ],
             ),
           ),
@@ -880,22 +629,10 @@ class _ChatDashboardState extends State<ChatDashboard> with TickerProviderStateM
   Widget _buildCornerBracket(Alignment alignment) {
     return Align(
       alignment: alignment,
-      child: Container(
-        width: 30, height: 30,
-        margin: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          border: Border(
-            top: alignment == Alignment.topLeft || alignment == Alignment.topRight ? const BorderSide(color: accentCyan, width: 3) : BorderSide.none,
-            bottom: alignment == Alignment.bottomLeft || alignment == Alignment.bottomRight ? const BorderSide(color: accentCyan, width: 3) : BorderSide.none,
-            left: alignment == Alignment.topLeft || alignment == Alignment.bottomLeft ? const BorderSide(color: accentCyan, width: 3) : BorderSide.none,
-            right: alignment == Alignment.topRight || alignment == Alignment.bottomRight ? const BorderSide(color: accentCyan, width: 3) : BorderSide.none,
-          ),
-        ),
-      ),
+      child: Container(width: 30, height: 30, margin: const EdgeInsets.all(12), decoration: BoxDecoration(border: Border(top: alignment == Alignment.topLeft || alignment == Alignment.topRight ? const BorderSide(color: accentCyan, width: 3) : BorderSide.none, bottom: alignment == Alignment.bottomLeft || alignment == Alignment.bottomRight ? const BorderSide(color: accentCyan, width: 3) : BorderSide.none, left: alignment == Alignment.topLeft || alignment == Alignment.bottomLeft ? const BorderSide(color: accentCyan, width: 3) : BorderSide.none, right: alignment == Alignment.topRight || alignment == Alignment.bottomRight ? const BorderSide(color: accentCyan, width: 3) : BorderSide.none))),
     );
   }
 
-  // --- SPEAK INPUT (WITH VOICE OPTION) ---
   Widget _buildSpeakInput() {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 24),
@@ -904,74 +641,16 @@ class _ChatDashboardState extends State<ChatDashboard> with TickerProviderStateM
           Expanded(
             child: Stack(
               children: [
-                TextField(
-                  controller: _textController,
-                  maxLines: 5,
-                  style: const TextStyle(fontSize: 18, color: Colors.white),
-                  decoration: InputDecoration(
-                    hintText: _isListening ? 'Listening...' : 'Type or speak your message...',
-                    hintStyle: TextStyle(color: _isListening ? accentCyan : Colors.white.withOpacity(0.3)),
-                    filled: true,
-                    fillColor: Colors.white.withOpacity(0.05),
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(24), borderSide: BorderSide.none),
-                  ),
-                ),
-                if (_isListening)
-                  Positioned(
-                    bottom: 16,
-                    right: 16,
-                    child: TweenAnimationBuilder<double>(
-                      tween: Tween(begin: 0.8, end: 1.2),
-                      duration: const Duration(milliseconds: 500),
-                      curve: Curves.easeInOut,
-                      builder: (context, value, child) {
-                        return Transform.scale(
-                          scale: value,
-                          child: const Icon(Icons.graphic_eq, color: Color(0xFF06B6D4), size: 30),
-                        );
-                      },
-                    ),
-                  ),
+                TextField(controller: _textController, maxLines: 5, style: const TextStyle(fontSize: 18, color: Colors.white), decoration: InputDecoration(hintText: _isListening ? 'Listening...' : 'Type or speak your message...', hintStyle: TextStyle(color: _isListening ? accentCyan : Colors.white.withOpacity(0.3)), filled: true, fillColor: Colors.white.withOpacity(0.05), border: OutlineInputBorder(borderRadius: BorderRadius.circular(24), borderSide: BorderSide.none))),
+                if (_isListening) Positioned(bottom: 16, right: 16, child: TweenAnimationBuilder<double>(tween: Tween(begin: 0.8, end: 1.2), duration: const Duration(milliseconds: 500), curve: Curves.easeInOut, builder: (context, value, child) => Transform.scale(scale: value, child: const Icon(Icons.graphic_eq, color: Color(0xFF06B6D4), size: 30)))),
               ],
             ),
           ),
           const SizedBox(height: 16),
           Row(
             children: [
-              // MIC BUTTON
-              Container(
-                height: 56,
-                width: 56,
-                margin: const EdgeInsets.only(right: 12),
-                decoration: BoxDecoration(
-                  color: _isListening ? Colors.redAccent.withOpacity(0.2) : Colors.white.withOpacity(0.05),
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(color: _isListening ? Colors.redAccent : Colors.white24),
-                ),
-                child: IconButton(
-                  icon: Icon(
-                    _isListening ? Icons.stop : Icons.mic_none,
-                    color: _isListening ? Colors.redAccent : Colors.white,
-                  ),
-                  onPressed: _isListening ? _stopListening : _startListening,
-                ),
-              ),
-              // SEND BUTTON
-              Expanded(
-                child: SizedBox(
-                  height: 56,
-                  child: ElevatedButton.icon(
-                    onPressed: _sendTextMessage,
-                    icon: const Icon(Icons.send),
-                    label: const Text('Send to Partner', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: primaryBlue, 
-                      foregroundColor: Colors.white, 
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20))
-                    ),
-                  ),
-                ),
-              ),
+              Container(height: 56, width: 56, margin: const EdgeInsets.only(right: 12), decoration: BoxDecoration(color: _isListening ? Colors.redAccent.withOpacity(0.2) : Colors.white.withOpacity(0.05), borderRadius: BorderRadius.circular(20), border: Border.all(color: _isListening ? Colors.redAccent : Colors.white24)), child: IconButton(icon: Icon(_isListening ? Icons.stop : Icons.mic_none, color: _isListening ? Colors.redAccent : Colors.white), onPressed: _isListening ? _stopListening : _startListening)),
+              Expanded(child: SizedBox(height: 56, child: ElevatedButton.icon(onPressed: _sendTextMessage, icon: const Icon(Icons.send), label: const Text('Send to Partner', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)), style: ElevatedButton.styleFrom(backgroundColor: primaryBlue, foregroundColor: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)))))),
             ],
           ),
         ],
@@ -979,16 +658,10 @@ class _ChatDashboardState extends State<ChatDashboard> with TickerProviderStateM
     );
   }
 
-  // --- INCOMING PANEL ---
   Widget _buildIncomingPanel() {
     return Container(
-      width: double.infinity,
-      margin: const EdgeInsets.symmetric(horizontal: 24),
-      decoration: BoxDecoration(
-        color: Colors.white.withOpacity(0.02),
-        borderRadius: const BorderRadius.only(topLeft: Radius.circular(32), topRight: Radius.circular(32)),
-        border: Border.all(color: Colors.white.withOpacity(0.05)),
-      ),
+      width: double.infinity, margin: const EdgeInsets.symmetric(horizontal: 24),
+      decoration: BoxDecoration(color: Colors.white.withOpacity(0.02), borderRadius: const BorderRadius.only(topLeft: Radius.circular(32), topRight: Radius.circular(32)), border: Border.all(color: Colors.white.withOpacity(0.05))),
       child: ClipRRect(
         borderRadius: const BorderRadius.only(topLeft: Radius.circular(32), topRight: Radius.circular(32)),
         child: BackdropFilter(
@@ -996,15 +669,8 @@ class _ChatDashboardState extends State<ChatDashboard> with TickerProviderStateM
           child: Padding(
             padding: const EdgeInsets.all(24),
             child: AnimatedSwitcher(
-              duration: const Duration(milliseconds: 600),
-              switchInCurve: Curves.easeOutQuint,
-              switchOutCurve: Curves.easeInQuint,
-              transitionBuilder: (Widget child, Animation<double> animation) {
-                return SlideTransition(
-                  position: Tween<Offset>(begin: const Offset(0, 0.2), end: Offset.zero).animate(animation),
-                  child: FadeTransition(opacity: animation, child: child),
-                );
-              },
+              duration: const Duration(milliseconds: 600), switchInCurve: Curves.easeOutQuint, switchOutCurve: Curves.easeInQuint,
+              transitionBuilder: (Widget child, Animation<double> animation) => SlideTransition(position: Tween<Offset>(begin: const Offset(0, 0.2), end: Offset.zero).animate(animation), child: FadeTransition(opacity: animation, child: child)),
               child: _latestIncoming == null ? _buildWaitingState() : _buildIncomingContent(_latestIncoming!),
             ),
           ),
@@ -1018,11 +684,7 @@ class _ChatDashboardState extends State<ChatDashboard> with TickerProviderStateM
       key: const ValueKey('waiting'),
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(Icons.hourglass_empty, size: 48, color: Colors.white.withOpacity(0.2)),
-          const SizedBox(height: 16),
-          Text('Waiting for partner...', style: TextStyle(color: Colors.white.withOpacity(0.5), fontSize: 16)),
-        ],
+        children: [Icon(Icons.hourglass_empty, size: 48, color: Colors.white.withOpacity(0.2)), const SizedBox(height: 16), Text('Waiting for partner...', style: TextStyle(color: Colors.white.withOpacity(0.5), fontSize: 16))],
       ),
     );
   }
@@ -1036,16 +698,7 @@ class _ChatDashboardState extends State<ChatDashboard> with TickerProviderStateM
         children: [
           Text('Partner said: "${message['text'] ?? ''}"', style: TextStyle(color: Colors.white.withOpacity(0.7), fontSize: 15, fontStyle: FontStyle.italic)),
           const SizedBox(height: 16),
-          Expanded(
-            child: Center(
-              child: _videoController != null && _videoController!.value.isInitialized
-                  ? ClipRRect(
-                      borderRadius: BorderRadius.circular(16),
-                      child: AspectRatio(aspectRatio: _videoController!.value.aspectRatio, child: VideoPlayer(_videoController!)),
-                    )
-                  : _videoNotFound ? const Text('Video not available', style: TextStyle(color: Colors.redAccent)) : const CircularProgressIndicator(color: accentCyan),
-            ),
-          ),
+          Expanded(child: Center(child: _videoController != null && _videoController!.value.isInitialized ? ClipRRect(borderRadius: BorderRadius.circular(16), child: AspectRatio(aspectRatio: _videoController!.value.aspectRatio, child: VideoPlayer(_videoController!))) : _videoNotFound ? const Text('Video not available', style: TextStyle(color: Colors.redAccent)) : const CircularProgressIndicator(color: accentCyan))),
         ],
       );
     }
