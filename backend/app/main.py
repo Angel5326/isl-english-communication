@@ -34,6 +34,7 @@ engine = create_engine(SQLALCHEMY_DATABASE_URL, connect_args={"check_same_thread
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 Base = declarative_base()
 
+# --- DATABASE MODELS ---
 class User(Base):
     __tablename__ = "users"
     id = Column(Integer, primary_key=True, index=True)
@@ -51,6 +52,16 @@ class Contact(Base):
     contact_name = Column(String)
     contact_email = Column(String)
 
+class ChatHistory(Base):
+    __tablename__ = "chat_history"
+    id = Column(Integer, primary_key=True, index=True)
+    session_id = Column(String, index=True)
+    sender_email = Column(String, index=True)
+    receiver_email = Column(String, index=True)
+    message_text = Column(String)
+    timestamp = Column(String)
+
+# Create all tables
 Base.metadata.create_all(bind=engine)
 
 def get_db():
@@ -118,6 +129,11 @@ class SessionJoin(BaseModel):
     session_id: str
     user_id: str
 
+class SaveChatRequest(BaseModel):
+    session_id: str
+    receiver_email: str
+    text: str
+
 # --- AUTH UTILS ---
 def create_access_token(data: dict):
     to_encode = data.copy()
@@ -148,18 +164,10 @@ def send_otp_email(receiver_email: str, otp: str, subject: str = "Handy Talk - V
         return False
 
     url = "https://api.brevo.com/v3/smtp/email"
-    headers = {
-        "accept": "application/json",
-        "api-key": api_key,
-        "content-type": "application/json"
-    }
+    headers = {"accept": "application/json", "api-key": api_key, "content-type": "application/json"}
     
-    # 🚨 IMPORTANT: Make sure this EXACTLY matches the email you verified in Brevo
     payload = {
-        "sender": {
-            "name": "Handy Talk",
-            "email": "abiangelin814@gmail.com"  # <--- MUST CHANGE THIS
-        },
+        "sender": {"name": "Handy Talk", "email": "abiangelin814@gmail.com"},
         "to": [{"email": receiver_email}],
         "subject": subject,
         "htmlContent": f"<html><body><h2>Your OTP is: {otp}</h2></body></html>"
@@ -293,6 +301,62 @@ def delete_contact(contact_email: str, current_user: User = Depends(get_current_
     db.commit()
     return {"message": "Contact deleted"}
 
+# --- CHAT HISTORY ENDPOINTS ---
+@app.post("/api/chat/save")
+def save_chat(data: SaveChatRequest, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    msg = ChatHistory(
+        session_id=data.session_id,
+        sender_email=current_user.email,
+        receiver_email=data.receiver_email,
+        message_text=data.text,
+        timestamp=datetime.utcnow().isoformat()
+    )
+    db.add(msg)
+    db.commit()
+    return {"status": "saved"}
+
+@app.get("/api/chat/history")
+def get_history(session_id: str = None, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    query = db.query(ChatHistory).filter(
+        (ChatHistory.sender_email == current_user.email) | 
+        (ChatHistory.receiver_email == current_user.email)
+    )
+    if session_id:
+        query = query.filter(ChatHistory.session_id == session_id)
+        
+    history = query.order_by(ChatHistory.timestamp.desc()).all()
+    
+    return [
+        {
+            "id": h.id,
+            "session_id": h.session_id,
+            "sender": h.sender_email,
+            "receiver": h.receiver_email,
+            "text": h.message_text,
+            "time": h.timestamp
+        } for h in history
+    ]
+
+@app.delete("/api/chat/history/{msg_id}")
+def delete_single_message(msg_id: int, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    msg = db.query(ChatHistory).filter(ChatHistory.id == msg_id).first()
+    if not msg: raise HTTPException(status_code=404, detail="Message not found")
+    if msg.sender_email != current_user.email and msg.receiver_email != current_user.email:
+        raise HTTPException(status_code=403, detail="Not authorized")
+    
+    db.delete(msg)
+    db.commit()
+    return {"status": "deleted"}
+
+@app.delete("/api/chat/history/clear/all")
+def clear_all_history(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    db.query(ChatHistory).filter(
+        (ChatHistory.sender_email == current_user.email) | 
+        (ChatHistory.receiver_email == current_user.email)
+    ).delete(synchronize_session=False)
+    db.commit()
+    return {"status": "cleared all"}
+
 # ==========================================
 # AI / MACHINE LEARNING PIPELINE
 # ==========================================
@@ -396,85 +460,6 @@ class SessionManager:
 
 manager = SessionManager()
 
-# --- CHAT HISTORY MODEL ---
-class ChatHistory(Base):
-    __tablename__ = "chat_history"
-    id = Column(Integer, primary_key=True, index=True)
-    session_id = Column(String, index=True)
-    sender_email = Column(String, index=True)
-    receiver_email = Column(String, index=True)
-    message_text = Column(String)
-    timestamp = Column(String)
-    
-    # Note: If you are using an existing DB, you might need to run a migration 
-    # or drop the table so it gets recreated.
-
-Base.metadata.create_all(bind=engine)
-
-# --- CHAT HISTORY PYDANTIC MODELS ---
-class SaveChatRequest(BaseModel):
-    session_id: str
-    receiver_email: str
-    text: str
-
-# --- CHAT HISTORY ENDPOINTS ---
-# --- CHAT HISTORY ENDPOINTS (REPLACE THESE 3 FUNCTIONS) ---
-@app.post("/api/chat/save")
-def save_chat(data: SaveChatRequest, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    msg = ChatHistory(
-        session_id=data.session_id,
-        sender_email=current_user.email,
-        receiver_email=data.receiver_email,
-        message_text=data.text,
-        timestamp=datetime.utcnow().isoformat()
-    )
-    db.add(msg)
-    db.commit()
-    return {"status": "saved"}
-
-@app.get("/api/chat/history")
-def get_history(session_id: str = None, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    # If session_id is passed, get only that session's history. Else, get all.
-    query = db.query(ChatHistory).filter(
-        (ChatHistory.sender_email == current_user.email) | 
-        (ChatHistory.receiver_email == current_user.email)
-    )
-    if session_id:
-        query = query.filter(ChatHistory.session_id == session_id)
-        
-    history = query.order_by(ChatHistory.timestamp.desc()).all()
-    
-    return [
-        {
-            "id": h.id,
-            "session_id": h.session_id,
-            "sender": h.sender_email,
-            "receiver": h.receiver_email,
-            "text": h.message_text,
-            "time": h.timestamp
-        } for h in history
-    ]
-
-@app.delete("/api/chat/history/{msg_id}")
-def delete_single_message(msg_id: int, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    msg = db.query(ChatHistory).filter(ChatHistory.id == msg_id).first()
-    if not msg: raise HTTPException(status_code=404, detail="Message not found")
-    if msg.sender_email != current_user.email and msg.receiver_email != current_user.email:
-        raise HTTPException(status_code=403, detail="Not authorized")
-    
-    db.delete(msg)
-    db.commit()
-    return {"status": "deleted"}
-
-@app.delete("/api/chat/history/clear/all")
-def clear_all_history(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    db.query(ChatHistory).filter(
-        (ChatHistory.sender_email == current_user.email) | 
-        (ChatHistory.receiver_email == current_user.email)
-    ).delete(synchronize_session=False)
-    db.commit()
-    return {"status": "cleared all"}
-
 @app.post("/api/session/create")
 async def create_session(data: SessionCreate):
     if data.session_id:
@@ -554,21 +539,18 @@ async def english_to_isl(request: EnglishRequest):
 async def websocket_endpoint(websocket: WebSocket, session_id: str, user_id: str, db: Session = Depends(get_db)):
     await websocket.accept()
     
-    # Get user details from DB
     user = db.query(User).filter(User.email == user_id).first()
     partner_pic = user.profile_pic if user else None
     partner_name = user.name if user else user_id
     
     manager.add_connection(session_id, user_id, websocket)
     
-    # Send this information to the OTHER person in the session
     await manager.broadcast(session_id, {
         "type": "system",
         "text": f"{partner_name} joined the chat.",
         "partner_name": partner_name,
         "partner_pic": partner_pic,
     }, exclude_user=user_id)
-    
     
     try:
         while True:
