@@ -245,13 +245,19 @@ class _ChatDashboardState extends State<ChatDashboard> with TickerProviderStateM
           _playVideoSequence(words);
         }
       },
-      onError: (error) => setState(() => _isConnected = false),
+      onError: (error) {
+        print("WebSocket Error: $error"); // Good for debugging
+        setState(() => _isConnected = false);
+      },
       onDone: () => setState(() => _isConnected = false),
     );
   }
 
   void _sendRaw(Map<String, dynamic> message) {
-    if (_channel == null) return;
+    if (_channel == null) {
+      _showError('Not connected to server yet.');
+      return;
+    }
     _channel!.sink.add(jsonEncode(message));
   }
 
@@ -311,7 +317,7 @@ class _ChatDashboardState extends State<ChatDashboard> with TickerProviderStateM
       debugPrint('translate-gloss error: $e');
     }
 
-    // 1. Send to Partner via WebSocket
+    // 1. Send to Partner first
     _sendRaw({
       'kind': 'sign',
       'gloss': fullGlossSentence,
@@ -319,7 +325,7 @@ class _ChatDashboardState extends State<ChatDashboard> with TickerProviderStateM
       'timestamp': DateTime.now().toIso8601String(),
     });
 
-    // 2. Save to Database
+    // 2. Save to DB
     _saveChatHistory(english);
   }
 
@@ -343,7 +349,7 @@ class _ChatDashboardState extends State<ChatDashboard> with TickerProviderStateM
         videos = List<String>.from(data['videos'] ?? []);
       }
 
-      // 1. Send to Partner via WebSocket
+      // 1. Send to Partner first
       _sendRaw({
         'kind': 'speak',
         'text': text,
@@ -352,7 +358,7 @@ class _ChatDashboardState extends State<ChatDashboard> with TickerProviderStateM
         'timestamp': DateTime.now().toIso8601String(),
       });
 
-      // 2. Save to Database
+      // 2. Save to DB
       _saveChatHistory(text);
     } catch (e) {
       _showError('Error sending: $e');
