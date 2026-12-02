@@ -19,6 +19,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   String? _error;
   bool _isLoading = true;
   final Set<int> _joining = {};
+  final Set<int> _declining = {};
   Timer? _refreshTimer;
 
   @override
@@ -72,7 +73,11 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       final response = await http.post(
         Uri.parse('$_baseUrl/api/session/join'),
         headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({'session_id': sessionId, 'user_id': _email}),
+        body: jsonEncode({
+          'session_id': sessionId,
+          'user_id': _email,
+          'notification_id': id,
+        }),
       );
       if (response.statusCode != 200) {
         final body = jsonDecode(response.body);
@@ -96,6 +101,61 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       _joining.remove(id);
       if (mounted) setState(() {});
     }
+  }
+
+  Future<void> _decline(Map<String, dynamic> notification) async {
+    final id = notification['id'] as int;
+    if (!_declining.add(id)) return;
+    setState(() {});
+    try {
+      final response = await http.post(
+        Uri.parse('$_baseUrl/api/notifications/$id/decline'),
+        headers: {'Authorization': 'Bearer $_token'},
+      );
+      if (response.statusCode != 200) {
+        final body = jsonDecode(response.body);
+        throw Exception(body['detail'] ?? 'Could not decline this call');
+      }
+      await _load();
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$error')));
+      }
+    } finally {
+      _declining.remove(id);
+      if (mounted) setState(() {});
+    }
+  }
+
+  String _titleFor(Map<String, dynamic> notification) {
+    final status = (notification['status'] ?? 'pending').toString();
+    final direction = (notification['direction'] ?? 'incoming').toString();
+    final contact = (notification['contact'] ?? notification['from']).toString();
+    switch (status) {
+      case 'missed':
+        return direction == 'incoming'
+            ? 'Missed call from ${notification['from']}'
+            : 'Your call to $contact was missed';
+      case 'declined':
+        return direction == 'incoming'
+            ? 'You declined $contact\'s call'
+            : '$contact declined your call';
+      case 'accepted':
+        return direction == 'incoming'
+            ? 'You joined ${notification['from']}\'s call'
+            : '$contact accepted your call';
+      default:
+        return '${notification['from']} is calling';
+    }
+  }
+
+  String _subtitleFor(Map<String, dynamic> notification) {
+    final status = (notification['status'] ?? 'pending').toString();
+    final sessionCode = notification['session_id'];
+    if (status == 'missed') {
+      return 'Not answered within 60 seconds • Session code: $sessionCode';
+    }
+    return 'Session code: $sessionCode';
   }
 
   @override
@@ -124,21 +184,54 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                         itemBuilder: (context, index) {
                           final notification = _notifications[index] as Map<String, dynamic>;
                           final id = notification['id'] as int;
+                          final status = (notification['status'] ?? 'pending').toString();
+                          final direction = (notification['direction'] ?? 'incoming').toString();
+                          final pendingIncoming = status == 'pending' && direction == 'incoming';
                           return Card(
                             margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                             child: ListTile(
                               leading: Icon(
-                                notification['is_read'] == true ? Icons.phone : Icons.phone_in_talk,
-                                color: notification['is_read'] == true ? Colors.grey : Colors.green,
+                                status == 'missed'
+                                    ? Icons.phone_missed
+                                    : status == 'declined'
+                                        ? Icons.call_end
+                                        : status == 'accepted'
+                                            ? Icons.call
+                                            : Icons.phone_in_talk,
+                                color: status == 'missed' || status == 'declined'
+                                    ? Colors.redAccent
+                                    : status == 'accepted'
+                                        ? Colors.grey
+                                        : Colors.green,
                               ),
-                              title: Text('${notification['from']} is calling'),
-                              subtitle: Text('Session code: ${notification['session_id']}'),
-                              trailing: FilledButton(
-                                onPressed: _joining.contains(id) ? null : () => _join(notification),
-                                child: _joining.contains(id)
-                                    ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
-                                    : const Text('Join'),
-                              ),
+                              title: Text(_titleFor(notification)),
+                              subtitle: Text(_subtitleFor(notification)),
+                              trailing: pendingIncoming
+                                  ? Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        IconButton(
+                                          tooltip: 'Decline call',
+                                          onPressed: _declining.contains(id)
+                                              ? null
+                                              : () => _decline(notification),
+                                          icon: const Icon(Icons.call_end, color: Colors.redAccent),
+                                        ),
+                                        FilledButton(
+                                          onPressed: _joining.contains(id)
+                                              ? null
+                                              : () => _join(notification),
+                                          child: _joining.contains(id)
+                                              ? const SizedBox(
+                                                  width: 18,
+                                                  height: 18,
+                                                  child: CircularProgressIndicator(strokeWidth: 2),
+                                                )
+                                              : const Text('Join'),
+                                        ),
+                                      ],
+                                    )
+                                  : null,
                             ),
                           );
                         },

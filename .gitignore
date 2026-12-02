@@ -1,8 +1,13 @@
+# Python
 venv/
 .venv/
 env/
 __pycache__/
 *.pyc
 .env
+
+# Datasets
 dataset/
+
+# Flutter/Dart
 new_flutter_app/.dart_tool/

@@ -6,15 +6,15 @@ from fastapi import FastAPI, WebSocket, WebSocketDisconnect, File, UploadFile, D
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
 from pydantic import BaseModel, EmailStr
-from sqlalchemy import create_engine, Column, Integer, String, Boolean, ForeignKey, exists, or_, func
+from sqlalchemy import create_engine, Column, Integer, String, Boolean, ForeignKey, exists, or_, and_, func, inspect, text
 from sqlalchemy.orm import declarative_base, sessionmaker, Session
 from passlib.context import CryptContext
 from jose import JWTError, jwt
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 import uvicorn, json, random, cv2, numpy as np, mediapipe as mp, torch, torch.nn as nn, tempfile, requests
 import logging
 from pathlib import Path
-from typing import Dict, Optional
+from typing import Dict, List, Optional
 
 from nlp.gloss_to_english import GlossToEnglish
 from nlp.english_to_gloss import EnglishToGloss
@@ -66,6 +66,7 @@ class Notification(Base):
     session_id = Column(String, index=True)
     created_at = Column(String)
     is_read = Column(Boolean, default=False)
+    status = Column(String, nullable=False, default="pending", server_default="pending")
 
 class AccountDeletionChallenge(Base):
     __tablename__ = "account_deletion_challenges"
@@ -77,6 +78,14 @@ class AccountDeletionChallenge(Base):
     attempts = Column(Integer, default=0)
 
 Base.metadata.create_all(bind=engine)
+if "status" not in {column["name"] for column in inspect(engine).get_columns("notifications")}:
+    with engine.begin() as connection:
+        connection.execute(text(
+            "ALTER TABLE notifications ADD COLUMN status VARCHAR NOT NULL DEFAULT 'pending'"
+        ))
+        connection.execute(text(
+            "UPDATE notifications SET status = 'accepted' WHERE is_read = TRUE"
+        ))
 
 def get_db():
     db = SessionLocal()
@@ -137,6 +146,10 @@ class SessionCreate(BaseModel):
 class SessionJoin(BaseModel):
     session_id: str
     user_id: str
+    notification_id: Optional[int] = None
+
+class GroupSessionInvite(BaseModel):
+    contact_emails: List[EmailStr]
 
 class SaveChatRequest(BaseModel):
     session_id: str
@@ -428,13 +441,15 @@ def add_contact(contact: ContactAdd, current_user: User = Depends(get_current_us
 @app.get("/api/contacts")
 def get_contacts(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     contacts = db.query(Contact).filter(Contact.owner_email == current_user.email).all()
-    return [
-        {
-            "name": (db.query(User.name).filter(User.email == c.contact_email).scalar() or c.contact_name),
-            "email": c.contact_email,
-        }
-        for c in contacts
-    ]
+    contact_users = {
+        user.email: user
+        for user in db.query(User).filter(User.email.in_([c.contact_email for c in contacts])).all()
+    }
+    return [{
+        "name": contact_users[c.contact_email].name if c.contact_email in contact_users else c.contact_name,
+        "email": c.contact_email,
+        "profile_pic": contact_users[c.contact_email].profile_pic if c.contact_email in contact_users else None,
+    } for c in contacts]
 
 @app.delete("/api/contacts/{contact_email}")
 def delete_contact(contact_email: str, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
@@ -466,7 +481,41 @@ def get_history(current_user: User = Depends(get_current_user), db: Session = De
         is_recipient,
     ))
     history = query.order_by(ChatHistory.timestamp.desc()).all()
-    return [{"id": h.id, "session_id": h.session_id, "sender": h.sender_email, "receiver": h.receiver_email, "text": h.message_text, "time": h.timestamp} for h in history]
+    message_ids = [message.id for message in history]
+    recipients_by_message = {}
+    if message_ids:
+        recipient_rows = db.query(ChatRecipient).filter(ChatRecipient.message_id.in_(message_ids)).all()
+        for recipient in recipient_rows:
+            recipients_by_message.setdefault(recipient.message_id, []).append(recipient.recipient_email)
+
+    participant_emails = set()
+    for message in history:
+        participant_emails.add(message.sender_email)
+        recipients = recipients_by_message.get(message.id) or [message.receiver_email]
+        participant_emails.update(email for email in recipients if email)
+    profiles = {
+        user.email: {"email": user.email, "name": user.name or user.email, "profile_pic": user.profile_pic}
+        for user in db.query(User).filter(User.email.in_(participant_emails)).all()
+    } if participant_emails else {}
+
+    result = []
+    for message in history:
+        recipients = recipients_by_message.get(message.id) or ([message.receiver_email] if message.receiver_email else [])
+        participants = list(dict.fromkeys([message.sender_email, *recipients]))
+        result.append({
+            "id": message.id,
+            "session_id": message.session_id,
+            "sender": message.sender_email,
+            "receiver": message.receiver_email,
+            "text": message.message_text,
+            "time": message.timestamp,
+            "recipients": recipients,
+            "participants": [
+                profiles.get(email, {"email": email, "name": email, "profile_pic": None})
+                for email in participants
+            ],
+        })
+    return result
 
 @app.delete("/api/chat/history/{msg_id}")
 def delete_single_message(msg_id: int, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
@@ -532,21 +581,129 @@ def invite_contact(contact_email: EmailStr, current_user: User = Depends(get_cur
     db.commit()
     return {"session_id": session_id, "recipient_name": contact.contact_name}
 
+@app.post("/api/session/group-invite")
+def invite_group(data: GroupSessionInvite, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    invitee_emails = list(dict.fromkeys(str(email) for email in data.contact_emails))
+    if len(invitee_emails) < 2:
+        raise HTTPException(status_code=400, detail="Select at least two contacts for a group session")
+    if current_user.email in invitee_emails:
+        raise HTTPException(status_code=400, detail="You cannot invite yourself")
+
+    contacts = db.query(Contact).filter(
+        Contact.owner_email == current_user.email,
+        Contact.contact_email.in_(invitee_emails),
+    ).all()
+    if {contact.contact_email for contact in contacts} != set(invitee_emails):
+        raise HTTPException(status_code=404, detail="One or more selected contacts were not found")
+
+    users = db.query(User).filter(
+        User.email.in_(invitee_emails),
+        User.is_verified == True,
+    ).all()
+    if {user.email for user in users} != set(invitee_emails):
+        raise HTTPException(status_code=404, detail="One or more selected contacts are unavailable")
+
+    session_id = next(
+        (candidate for candidate in (str(random.randint(1000, 9999)) for _ in range(20)) if candidate not in manager.sessions),
+        None,
+    )
+    if session_id is None:
+        raise HTTPException(status_code=503, detail="Could not allocate a session code")
+
+    manager.create_session(session_id, current_user.email)
+    now = datetime.utcnow().isoformat()
+    db.add_all([
+        Notification(
+            recipient_email=email,
+            sender_email=current_user.email,
+            session_id=session_id,
+            created_at=now,
+        )
+        for email in invitee_emails
+    ])
+    db.commit()
+    return {
+        "session_id": session_id,
+        "invitees": [{"email": user.email, "name": user.name} for user in users],
+    }
+
 @app.get("/api/notifications")
 def get_notifications(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    _expire_pending_call_notifications(db, current_user.email)
     notifications = db.query(Notification).filter(
-        Notification.recipient_email == current_user.email
+        or_(
+            Notification.recipient_email == current_user.email,
+            and_(
+                Notification.sender_email == current_user.email,
+                Notification.status != "pending",
+            ),
+        )
     ).order_by(Notification.created_at.desc()).all()
-    return [
-        {
+    result = []
+    for item in notifications:
+        direction = "incoming" if item.recipient_email == current_user.email else "outgoing"
+        contact_email = item.sender_email if direction == "incoming" else item.recipient_email
+        contact_name = db.query(User.name).filter(User.email == contact_email).scalar() or contact_email
+        result.append({
             "id": item.id,
-            "from": (db.query(User.name).filter(User.email == item.sender_email).scalar() or item.sender_email),
+            "from": db.query(User.name).filter(User.email == item.sender_email).scalar() or item.sender_email,
+            "contact": contact_name,
+            "direction": direction,
             "session_id": item.session_id,
             "time": item.created_at,
             "is_read": item.is_read,
-        }
-        for item in notifications
-    ]
+            "status": item.status,
+        })
+    return result
+
+def _expire_pending_call_notifications(db: Session, user_email: str):
+    pending = db.query(Notification).filter(
+        Notification.status == "pending",
+        or_(
+            Notification.recipient_email == user_email,
+            Notification.sender_email == user_email,
+        ),
+    ).all()
+    now = datetime.now(timezone.utc)
+    changed = False
+    for item in pending:
+        try:
+            created_at = datetime.fromisoformat(item.created_at)
+        except (TypeError, ValueError):
+            logging.getLogger(__name__).warning(
+                "Invalid call notification timestamp for notification %s",
+                item.id,
+            )
+            continue
+        if created_at.tzinfo is None:
+            created_at = created_at.replace(tzinfo=timezone.utc)
+        if created_at <= now - timedelta(seconds=60):
+            item.status = "missed"
+            item.is_read = True
+            changed = True
+    if changed:
+        db.commit()
+
+@app.post("/api/notifications/{notification_id}/decline")
+def decline_notification(
+    notification_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    _expire_pending_call_notifications(db, current_user.email)
+    notification = db.query(Notification).filter(
+        Notification.id == notification_id,
+        Notification.recipient_email == current_user.email,
+    ).first()
+    if not notification:
+        raise HTTPException(status_code=404, detail="Call invitation not found")
+    if notification.status != "pending":
+        raise HTTPException(status_code=409, detail="This call invitation is no longer pending")
+
+    notification.status = "declined"
+    notification.is_read = True
+    db.commit()
+    return {"status": notification.status}
 
 @app.post("/api/notifications/{notification_id}/read")
 def mark_notification_read(notification_id: int, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
@@ -603,12 +760,36 @@ async def create_session(data: SessionCreate):
     return {"session_id": session_id}
 
 @app.post("/api/session/join")
-async def join_session(data: SessionJoin):
+async def join_session(data: SessionJoin, db: Session = Depends(get_db)):
     if not data.session_id.isdigit() or len(data.session_id) != 4:
         raise HTTPException(status_code=400, detail="Session code must be four digits")
     if data.session_id not in manager.sessions:
         raise HTTPException(status_code=404, detail="Session not found")
+
+    invitation = None
+    if data.notification_id is not None:
+        _expire_pending_call_notifications(db, data.user_id)
+        invitation = db.query(Notification).filter(
+            Notification.id == data.notification_id,
+            Notification.recipient_email == data.user_id,
+            Notification.session_id == data.session_id,
+        ).first()
+        if not invitation:
+            raise HTTPException(status_code=404, detail="Call invitation not found")
+        if invitation.status != "pending":
+            raise HTTPException(status_code=410, detail="This call invitation has expired")
+
     manager.add_user(data.session_id, data.user_id)
+    invitations = db.query(Notification).filter(
+        Notification.recipient_email == data.user_id,
+        Notification.session_id == data.session_id,
+        Notification.status == "pending",
+    ).all()
+    for item in invitations:
+        item.status = "accepted"
+        item.is_read = True
+    if invitations:
+        db.commit()
     return {"status": "joined"}
 
 @app.get("/api/session/{session_id}/status")
@@ -758,6 +939,7 @@ async def websocket_endpoint(websocket: WebSocket, session_id: str, user_id: str
             data = await websocket.receive_text()
             message = json.loads(data)
             message["sender"] = user_id
+            message["sender_name"] = partner_name
             message["type"] = "chat"
             if message.get("kind") in {"sign", "speak"}:
                 recipients = sorted(manager.sessions[session_id]["users"] - {user_id})

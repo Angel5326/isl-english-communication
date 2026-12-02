@@ -29,10 +29,16 @@ Existing digital solutions are often restricted to local networks, require heavy
 
 *   **🔄 True Bidirectional Communication:** Seamlessly translates **Sign Language to English Text** and **English Text to Sign Language Videos** in a single session.
 *   **🌐 Cross-Network Cloud Architecture:** Leverages Secure WebSockets (`WSS`) hosted on the cloud. A user on 5G mobile data can communicate with a user on a completely different Wi-Fi network in real-time.
+*   **👥 Group Translation Sessions:** Invite multiple contacts into one session from Contacts, or share a session code; sign-language and non-sign-language participants can exchange live translations.
+*   **🗂️ Recent-Person Message History:** Conversations are sorted by latest activity; selecting a person opens the sent-and-received message thread, with per-message deletion and clear-history controls.
+*   **📲 Call Invitations and Profiles:** Direct and group invitations appear in-app with the session code; pending calls can be declined and unanswered invitations are labeled missed after 60 seconds. Profile photos and names are shared with contacts.
+*   **🎨 Persistent Themes and Local Sign-In Suggestions:** Light/dark mode is saved across launches, and users can opt to save a name suggestion on their device. Password suggestions are handled by the device's autofill service.
 *   **📸 Camera-Invariant Normalization:** A custom spatial algorithm scales 3D hand landmarks relative to the wrist and middle-finger base. This ensures the AI recognizes the *shape* of the sign, regardless of the user's distance from the camera.
 *   **🧠 LLM-Powered Grammar Correction:** Raw ISL gloss (e.g., "ME GO MARKET") is passed through a Llama-3 LLM (via Groq) to generate grammatically correct natural English ("I am going to the market").
 *   **🎯 Advanced Motion Gating & Smoothing:** Filters out static hand movements and uses temporal smoothing to prevent false positives, ensuring only deliberate signs are translated.
 *   **🔐 Enterprise-Grade Security:** Full user authentication with email OTP verification, JWT-based session management, and secure PostgreSQL data storage.
+
+> Call invitations are delivered through the app's notification center and in-app badge. Operating-system push notifications require a separately configured push provider; group sessions provide real-time translation and messaging, not audio/video conferencing.
 
 ---
 
