@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
@@ -18,6 +19,10 @@ class ContactsScreen extends StatefulWidget {
 class _ContactsScreenState extends State<ContactsScreen> {
   List<dynamic> _contacts = [];
   String? _token;
+  Timer? _contactsRefreshTimer;
+  final Set<int> _knownNotificationIds = {};
+  int _unreadNotifications = 0;
+  bool _notificationsLoaded = false;
   final TextEditingController _searchController = TextEditingController();
   String _searchQuery = '';
 
@@ -25,10 +30,16 @@ class _ContactsScreenState extends State<ContactsScreen> {
   void initState() {
     super.initState();
     _loadContacts();
+    _loadNotificationCount();
+    _contactsRefreshTimer = Timer.periodic(const Duration(seconds: 15), (_) {
+      _loadContacts();
+      _loadNotificationCount();
+    });
   }
 
   @override
   void dispose() {
+    _contactsRefreshTimer?.cancel();
     _searchController.dispose();
     super.dispose();
   }
@@ -52,14 +63,58 @@ class _ContactsScreenState extends State<ContactsScreen> {
         Uri.parse('https://handy-talk.onrender.com/api/contacts'),
         headers: {'Authorization': 'Bearer $_token'},
       );
-      if (response.statusCode == 200) setState(() => _contacts = jsonDecode(response.body));
-    } catch (e) {}
+      if (response.statusCode == 200 && mounted) {
+        setState(() => _contacts = jsonDecode(response.body));
+      } else if (response.statusCode != 200) {
+        debugPrint('Failed to refresh contacts: ${response.statusCode}');
+      }
+    } catch (e) {
+      debugPrint('Failed to refresh contacts: $e');
+    }
   }
 
   Future<void> _logout() async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.clear();
+    await prefs.remove('token');
+    await prefs.remove('email');
+    await prefs.remove('name');
     if (mounted) Navigator.pushAndRemoveUntil(context, MaterialPageRoute(builder: (_) => const LoginScreen()), (route) => false);
+  }
+
+  Future<void> _loadNotificationCount() async {
+    final prefs = await SharedPreferences.getInstance();
+    final token = prefs.getString('token');
+    if (token == null) return;
+    try {
+      final response = await http.get(
+        Uri.parse('https://handy-talk.onrender.com/api/notifications'),
+        headers: {'Authorization': 'Bearer $token'},
+      );
+      if (response.statusCode != 200) {
+        debugPrint('Failed to check call invitations: ${response.statusCode}');
+        return;
+      }
+      final items = jsonDecode(response.body) as List<dynamic>;
+      final unread = items.where((item) => item['is_read'] != true).toList();
+      final ids = unread.map<int>((item) => item['id'] as int).toSet();
+      final incoming = _notificationsLoaded && ids.difference(_knownNotificationIds).isNotEmpty;
+      if (mounted) {
+        setState(() {
+          _knownNotificationIds
+            ..clear()
+            ..addAll(ids);
+          _unreadNotifications = unread.length;
+          _notificationsLoaded = true;
+        });
+        if (incoming) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('You have a new call invitation.')),
+          );
+        }
+      }
+    } catch (error) {
+      debugPrint('Failed to check call invitations: $error');
+    }
   }
 
   Future<void> _addContactDialog() async {
@@ -115,35 +170,72 @@ class _ContactsScreenState extends State<ContactsScreen> {
   }
 
   Future<void> _inviteContact(String email) async {
-    final response = await http.post(
-      Uri.parse('https://handy-talk.onrender.com/api/session/invite?contact_email=$email'),
-      headers: {'Authorization': 'Bearer $_token'},
-    );
-    if (response.statusCode == 200) {
+    try {
+      final response = await http.post(
+        Uri.https('handy-talk.onrender.com', '/api/session/invite', {'contact_email': email}),
+        headers: {'Authorization': 'Bearer $_token'},
+      );
+      if (response.statusCode != 200) {
+        final error = jsonDecode(response.body);
+        throw Exception(error['detail'] ?? 'Could not invite this contact');
+      }
       final data = jsonDecode(response.body);
-      final String generatedCode = data['session_id'].toString();
+      final generatedCode = data['session_id'].toString();
+      if (!mounted) return;
+      showDialog(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Call invitation sent'),
+          content: Text(
+            'Your contact will see this call in Notifications.\n\nSession code: $generatedCode',
+            style: const TextStyle(fontSize: 18),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () {
+                Navigator.pop(ctx);
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => ChatDashboard(initialSessionId: generatedCode, partnerEmail: email)),
+                );
+              },
+              child: const Text('Enter Session'),
+            ),
+          ],
+        ),
+      );
+    } catch (error) {
       if (mounted) {
-        showDialog(context: context, barrierDismissible: false, builder: (ctx) => AlertDialog(
-          title: const Text('Session Code Created'),
-          content: Text('Share code:\n\n$generatedCode', style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold, letterSpacing: 2)),
-          actions: [TextButton(onPressed: () { Navigator.pop(ctx); Navigator.push(context, MaterialPageRoute(builder: (_) => ChatDashboard(initialSessionId: generatedCode))); }, child: const Text('Enter Session'))],
-        ));
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$error')));
       }
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final foreground = isDark ? Colors.white : const Color(0xFF1F2937);
+    final secondaryForeground = isDark ? Colors.white54 : const Color(0xFF6B7280);
     return Scaffold(
-      backgroundColor: const Color(0xFF0B0F19),
+      backgroundColor: isDark ? const Color(0xFF0B0F19) : const Color(0xFFF5F7FB),
       appBar: AppBar(
         backgroundColor: Colors.transparent,
         elevation: 0,
-        title: const Text('My Contacts', style: TextStyle(color: Colors.white)),
+        title: Text('My Contacts', style: TextStyle(color: foreground)),
         actions: [
-          IconButton(icon: const Icon(Icons.history, color: Colors.white), tooltip: 'History', onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const HistoryScreen()))),
+          IconButton(icon: Icon(Icons.history, color: foreground), tooltip: 'History', onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const HistoryScreen()))),
+          IconButton(icon: Icon(Icons.person_add_alt_1, color: foreground), tooltip: 'Add contact', onPressed: _addContactDialog),
+          IconButton(
+            tooltip: 'Notifications',
+            onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const NotificationsScreen())),
+            icon: Badge(
+              isLabelVisible: _unreadNotifications > 0,
+              label: Text('$_unreadNotifications'),
+              child: Icon(Icons.notifications_active_outlined, color: foreground),
+            ),
+          ),
           IconButton(icon: const Icon(Icons.account_circle, color: Colors.blueAccent), tooltip: 'Account', onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AccountScreen()))),
-          IconButton(icon: const Icon(Icons.settings, color: Colors.white), tooltip: 'Settings', onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SettingsScreen()))),
+          IconButton(icon: Icon(Icons.settings, color: foreground), tooltip: 'Settings', onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SettingsScreen()))),
           IconButton(icon: const Icon(Icons.logout, color: Colors.redAccent), tooltip: 'Logout', onPressed: _logout),
         ]
       ),
@@ -153,32 +245,32 @@ class _ContactsScreenState extends State<ContactsScreen> {
             padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 8.0),
             child: TextField(
               controller: _searchController,
-              style: const TextStyle(color: Colors.white),
+              style: TextStyle(color: foreground),
               onChanged: (value) => setState(() => _searchQuery = value),
               decoration: InputDecoration(
                 hintText: 'Search by name or email...',
-                hintStyle: TextStyle(color: Colors.white.withOpacity(0.5)),
-                prefixIcon: const Icon(Icons.search, color: Colors.white54),
-                suffixIcon: _searchQuery.isNotEmpty ? IconButton(icon: const Icon(Icons.clear, color: Colors.white54), onPressed: () { _searchController.clear(); setState(() => _searchQuery = ''); }) : null,
-                filled: true, fillColor: Colors.white.withOpacity(0.05), contentPadding: const EdgeInsets.symmetric(vertical: 0),
+                hintStyle: TextStyle(color: secondaryForeground),
+                prefixIcon: Icon(Icons.search, color: secondaryForeground),
+                suffixIcon: _searchQuery.isNotEmpty ? IconButton(icon: Icon(Icons.clear, color: secondaryForeground), onPressed: () { _searchController.clear(); setState(() => _searchQuery = ''); }) : null,
+                filled: true, fillColor: isDark ? Colors.white.withOpacity(0.05) : Colors.white, contentPadding: const EdgeInsets.symmetric(vertical: 0),
                 border: OutlineInputBorder(borderRadius: BorderRadius.circular(30), borderSide: BorderSide.none),
               ),
             ),
           ),
           Expanded(
             child: _filteredContacts.isEmpty 
-                ? Center(child: Text(_searchQuery.isEmpty ? 'No contacts yet. Click + to add.' : 'No contacts found', style: const TextStyle(color: Colors.white54)))
+                ? Center(child: Text(_searchQuery.isEmpty ? 'No contacts yet. Click + to add.' : 'No contacts found', style: TextStyle(color: secondaryForeground)))
                 : ListView.builder(
                     itemCount: _filteredContacts.length,
                     itemBuilder: (ctx, i) {
                       final c = _filteredContacts[i];
                       return Card(
-                        color: Colors.white.withOpacity(0.05),
+                        color: isDark ? Colors.white.withOpacity(0.05) : Colors.white,
                         margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                         child: ListTile(
                           leading: CircleAvatar(backgroundColor: const Color(0xFF6366F1), child: Text((c['name'] ?? '?')[0].toUpperCase(), style: const TextStyle(color: Colors.white))),
-                          title: Text(c['name'] ?? '', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-                          subtitle: Text(c['email'] ?? '', style: const TextStyle(color: Colors.white54)),
+                          title: Text(c['name'] ?? '', style: TextStyle(color: foreground, fontWeight: FontWeight.bold)),
+                          subtitle: Text(c['email'] ?? '', style: TextStyle(color: secondaryForeground)),
                           trailing: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
@@ -201,7 +293,7 @@ class _ContactsScreenState extends State<ContactsScreen> {
         onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ChatDashboard())),
         backgroundColor: const Color(0xFF6366F1),
         icon: const Icon(Icons.link, color: Colors.white),
-        label: const Text('Create / Join Manual', style: TextStyle(color: Colors.white)),
+        label: const Text('Group / Manual Session', style: TextStyle(color: Colors.white)),
       ),
     );
   }

@@ -1,7 +1,6 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
-import 'package:shared_preferences/shared_preferences.dart';
 import 'otp_screen.dart';
 
 class RegisterScreen extends StatefulWidget {
@@ -36,10 +35,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
     setState(() => _isLoading = true);
     
-    // --- FIX: Clear old user data before new registration ---
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.clear();
-
     try {
       final response = await http.post(
         Uri.parse('https://handy-talk.onrender.com/api/register'),

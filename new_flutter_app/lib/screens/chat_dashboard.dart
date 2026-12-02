@@ -36,6 +36,7 @@ class _ChatDashboardState extends State<ChatDashboard> with TickerProviderStateM
   bool _isJoining = false;
   int _userCount = 1;
   Timer? _statusTimer;
+  late final Future<void> _userDetailsReady;
 
   bool _isRoleSelected = false;
   String _mode = 'sign';
@@ -76,14 +77,19 @@ class _ChatDashboardState extends State<ChatDashboard> with TickerProviderStateM
   @override
   void initState() {
     super.initState();
-    _loadUserDetails();
+    _userDetailsReady = _loadUserDetails();
 
     if (widget.initialSessionId != null) {
       _sessionId = widget.initialSessionId!;
-      _isConnected = true;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        _connectWebSocket();
-        _startStatusPolling();
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
+        try {
+          await _userDetailsReady;
+          if (!mounted) return;
+          _connectWebSocket();
+          _startStatusPolling();
+        } catch (e) {
+          _showError('Unable to load your account details: $e');
+        }
       });
     }
 
@@ -150,6 +156,7 @@ class _ChatDashboardState extends State<ChatDashboard> with TickerProviderStateM
     String customCode = _joinController.text.trim();
 
     try {
+      await _userDetailsReady;
       final response = await http.post(
         Uri.parse('$_baseUrl/api/session/create'),
         headers: {'Content-Type': 'application/json'},
@@ -176,6 +183,7 @@ class _ChatDashboardState extends State<ChatDashboard> with TickerProviderStateM
   Future<void> _joinSession(String sessionId) async {
     setState(() => _isJoining = true);
     try {
+      await _userDetailsReady;
       final response = await http.post(
         Uri.parse('$_baseUrl/api/session/join'),
         headers: {'Content-Type': 'application/json'},
@@ -184,7 +192,7 @@ class _ChatDashboardState extends State<ChatDashboard> with TickerProviderStateM
       if (response.statusCode == 200) {
         await _enterSession(sessionId);
       } else {
-        _showError('Failed to join session');
+        _showError('Failed to join session (${response.statusCode}): ${response.body}');
       }
     } catch (e) {
       _showError('Error: $e');
@@ -194,9 +202,10 @@ class _ChatDashboardState extends State<ChatDashboard> with TickerProviderStateM
   }
 
   Future<void> _enterSession(String sessionId) async {
+    if (!mounted) return;
     setState(() {
       _sessionId = sessionId;
-      _isConnected = true;
+      _isConnected = false;
     });
     _connectWebSocket();
     _startStatusPolling();
@@ -218,9 +227,19 @@ class _ChatDashboardState extends State<ChatDashboard> with TickerProviderStateM
   }
 
   void _connectWebSocket() {
-    _channel = WebSocketChannel.connect(Uri.parse('wss://handy-talk.onrender.com/ws/$_sessionId/$_userId'));
-    _channel!.stream.listen(
+    if (_userId.isEmpty || _sessionId.isEmpty) {
+      _showError('Your account or session code is missing. Please try again.');
+      return;
+    }
+
+    final uri = Uri.parse(
+      '$_baseUrl/ws/${Uri.encodeComponent(_sessionId)}/${Uri.encodeComponent(_userId)}',
+    ).replace(scheme: 'wss');
+    final channel = WebSocketChannel.connect(uri);
+    _channel = channel;
+    channel.stream.listen(
       (data) {
+        if (!mounted) return;
         var message = jsonDecode(data) as Map<String, dynamic>;
         
         if (message['type'] == 'system') {
@@ -231,6 +250,13 @@ class _ChatDashboardState extends State<ChatDashboard> with TickerProviderStateM
             });
           }
           return; 
+        }
+        if (message['type'] == 'profile') {
+          setState(() {
+            _partnerName = message['partner_name'] ?? _partnerName;
+            _partnerPic = message['partner_pic'] ?? _partnerPic;
+          });
+          return;
         }
 
         setState(() => _latestIncoming = message);
@@ -246,11 +272,25 @@ class _ChatDashboardState extends State<ChatDashboard> with TickerProviderStateM
         }
       },
       onError: (error) {
-        print("WebSocket Error: $error"); // Good for debugging
-        setState(() => _isConnected = false);
+        debugPrint('WebSocket error: $error');
+        if (mounted) {
+          setState(() => _isConnected = false);
+          _showError('Could not connect to this session. Check the code and try again.');
+        }
       },
-      onDone: () => setState(() => _isConnected = false),
+      onDone: () {
+        if (mounted) setState(() => _isConnected = false);
+      },
     );
+    channel.ready.then((_) {
+      if (mounted) setState(() => _isConnected = true);
+    }).catchError((Object error) {
+      debugPrint('WebSocket connection failed: $error');
+      if (mounted) {
+        setState(() => _isConnected = false);
+        _showError('Could not connect to this session. Check the code and try again.');
+      }
+    });
   }
 
   void _sendRaw(Map<String, dynamic> message) {
@@ -325,8 +365,6 @@ class _ChatDashboardState extends State<ChatDashboard> with TickerProviderStateM
       'timestamp': DateTime.now().toIso8601String(),
     });
 
-    // 2. Save to DB
-    _saveChatHistory(english);
   }
 
   Future<void> _sendTextMessage() async {
@@ -358,30 +396,8 @@ class _ChatDashboardState extends State<ChatDashboard> with TickerProviderStateM
         'timestamp': DateTime.now().toIso8601String(),
       });
 
-      // 2. Save to DB
-      _saveChatHistory(text);
     } catch (e) {
       _showError('Error sending: $e');
-    }
-  }
-
-  Future<void> _saveChatHistory(String text) async {
-    final prefs = await SharedPreferences.getInstance();
-    String? token = prefs.getString('token');
-    if (token == null) return;
-
-    try {
-      await http.post(
-        Uri.parse('$_baseUrl/api/chat/save'),
-        headers: {'Content-Type': 'application/json', 'Authorization': 'Bearer $token'},
-        body: jsonEncode({
-          'session_id': _sessionId,
-          'receiver_email': widget.partnerEmail ?? 'partner', 
-          'text': text
-        }),
-      );
-    } catch (e) {
-      debugPrint('Failed to save chat history: $e');
     }
   }
 
@@ -441,26 +457,30 @@ class _ChatDashboardState extends State<ChatDashboard> with TickerProviderStateM
 
   @override
   Widget build(BuildContext context) {
-    return Theme(
-      data: ThemeData.dark().copyWith(
-        scaffoldBackgroundColor: bgColor,
-        colorScheme: const ColorScheme.dark().copyWith(primary: primaryBlue, secondary: accentCyan),
-      ),
-      child: _sessionId.isEmpty 
-          ? _buildStartScreen() 
-          : (!_isRoleSelected ? _buildRoleSelectionScreen() : _buildMainScreen()),
-    );
+    return _sessionId.isEmpty
+        ? _buildStartScreen()
+        : (!_isRoleSelected ? _buildRoleSelectionScreen() : _buildMainScreen());
   }
 
   Widget _buildRoleSelectionScreen() {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final foreground = Theme.of(context).colorScheme.onSurface;
     return Scaffold(
       body: Container(
-        decoration: const BoxDecoration(gradient: LinearGradient(colors: [Color(0xFF0B0F19), Color(0xFF17153B)], begin: Alignment.topLeft, end: Alignment.bottomRight)),
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            colors: isDark
+                ? const [Color(0xFF0B0F19), Color(0xFF17153B)]
+                : const [Color(0xFFF5F7FB), Color(0xFFE6E9FF)],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+          ),
+        ),
         child: Center(
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              const Text('How do you want to communicate?', style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: Colors.white)),
+              Text('How do you want to communicate?', style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: foreground)),
               const SizedBox(height: 40),
               Row(
                 mainAxisAlignment: MainAxisAlignment.center,
@@ -472,7 +492,7 @@ class _ChatDashboardState extends State<ChatDashboard> with TickerProviderStateM
                       decoration: BoxDecoration(color: primaryBlue.withOpacity(0.1), borderRadius: BorderRadius.circular(24), border: Border.all(color: primaryBlue, width: 2)),
                       child: Column(
                         mainAxisAlignment: MainAxisAlignment.center,
-                        children: const [Icon(Icons.sign_language, size: 60, color: primaryBlue), SizedBox(height: 16), Text('I want to Sign', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.white))],
+                        children: [const Icon(Icons.sign_language, size: 60, color: primaryBlue), const SizedBox(height: 16), Text('I want to Sign', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: foreground))],
                       ),
                     ),
                   ),
@@ -483,7 +503,7 @@ class _ChatDashboardState extends State<ChatDashboard> with TickerProviderStateM
                       decoration: BoxDecoration(color: accentCyan.withOpacity(0.1), borderRadius: BorderRadius.circular(24), border: Border.all(color: accentCyan, width: 2)),
                       child: Column(
                         mainAxisAlignment: MainAxisAlignment.center,
-                        children: const [Icon(Icons.text_fields, size: 60, color: accentCyan), SizedBox(height: 16), Text('I want to Speak', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.white))],
+                        children: [const Icon(Icons.text_fields, size: 60, color: accentCyan), const SizedBox(height: 16), Text('I want to Speak', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: foreground))],
                       ),
                     ),
                   ),
@@ -497,9 +517,19 @@ class _ChatDashboardState extends State<ChatDashboard> with TickerProviderStateM
   }
 
   Widget _buildStartScreen() {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final foreground = Theme.of(context).colorScheme.onSurface;
     return Scaffold(
       body: Container(
-        decoration: const BoxDecoration(gradient: LinearGradient(colors: [Color(0xFF0B0F19), Color(0xFF17153B), Color(0xFF0B0F19)], begin: Alignment.topLeft, end: Alignment.bottomRight)),
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            colors: isDark
+                ? const [Color(0xFF0B0F19), Color(0xFF17153B), Color(0xFF0B0F19)]
+                : const [Color(0xFFF5F7FB), Color(0xFFE6E9FF), Color(0xFFF5F7FB)],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+          ),
+        ),
         child: Center(
           child: SingleChildScrollView(
             padding: const EdgeInsets.all(24.0),
@@ -519,19 +549,19 @@ class _ChatDashboardState extends State<ChatDashboard> with TickerProviderStateM
                         child: Container(padding: const EdgeInsets.all(20), decoration: BoxDecoration(shape: BoxShape.circle, color: primaryBlue.withOpacity(0.1), boxShadow: [BoxShadow(color: primaryBlue.withOpacity(0.2), blurRadius: 30, spreadRadius: 10)]), child: const Icon(Icons.sign_language, size: 60, color: primaryBlue)),
                       ),
                       const SizedBox(height: 24),
-                      const Text('Handy Talk', style: TextStyle(fontSize: 34, fontWeight: FontWeight.w900, letterSpacing: 1.5, color: Colors.white)),
+                      Text('Handy Talk', style: TextStyle(fontSize: 34, fontWeight: FontWeight.w900, letterSpacing: 1.5, color: foreground)),
                       const SizedBox(height: 8),
-                      Text('Real-time ISL Communication', style: TextStyle(color: Colors.white.withOpacity(0.5), fontSize: 16, letterSpacing: 1.2)),
+                      Text('Real-time ISL Communication', style: TextStyle(color: foreground.withOpacity(0.6), fontSize: 16, letterSpacing: 1.2)),
                       const SizedBox(height: 48),
                       TextField(
                         controller: _joinController, focusNode: _joinFocusNode, textAlign: TextAlign.center, keyboardType: TextInputType.number, maxLength: 4,
-                        style: const TextStyle(fontSize: 32, letterSpacing: 16, fontWeight: FontWeight.bold, color: Colors.white),
-                        decoration: InputDecoration(counterText: "", hintText: '----', hintStyle: TextStyle(color: Colors.white.withOpacity(0.1), letterSpacing: 16), filled: true, fillColor: Colors.black.withOpacity(0.4), contentPadding: const EdgeInsets.symmetric(vertical: 20), enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(20), borderSide: BorderSide(color: Colors.white.withOpacity(0.1))), focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(20), borderSide: const BorderSide(color: accentCyan, width: 2))),
+                        style: TextStyle(fontSize: 32, letterSpacing: 16, fontWeight: FontWeight.bold, color: foreground),
+                        decoration: InputDecoration(counterText: "", hintText: '----', hintStyle: TextStyle(color: foreground.withOpacity(0.3), letterSpacing: 16), filled: true, fillColor: isDark ? Colors.black.withOpacity(0.4) : Colors.white, contentPadding: const EdgeInsets.symmetric(vertical: 20), enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(20), borderSide: BorderSide(color: foreground.withOpacity(0.1))), focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(20), borderSide: const BorderSide(color: accentCyan, width: 2))),
                       ),
                       const SizedBox(height: 32),
                       if (_isJoining) const CircularProgressIndicator(color: accentCyan)
                       else ...[
-                        SizedBox(width: double.infinity, height: 56, child: ElevatedButton(onPressed: () { String sid = _joinController.text.trim(); if (sid.length == 4) { _joinFocusNode.unfocus(); _joinSession(sid); } else { _showError('Please enter a 4-digit code'); } }, style: ElevatedButton.styleFrom(backgroundColor: primaryBlue, foregroundColor: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20))), child: const Text('Join Session', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)))),
+                        SizedBox(width: double.infinity, height: 56, child: ElevatedButton(onPressed: () { String sid = _joinController.text.trim(); if (RegExp(r'^[0-9]{4}$').hasMatch(sid)) { _joinFocusNode.unfocus(); _joinSession(sid); } else { _showError('Please enter a 4-digit code'); } }, style: ElevatedButton.styleFrom(backgroundColor: primaryBlue, foregroundColor: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20))), child: const Text('Join Session', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)))),
                         const SizedBox(height: 16),
                         SizedBox(width: double.infinity, height: 56, child: OutlinedButton(onPressed: _createNewSession, style: OutlinedButton.styleFrom(foregroundColor: Colors.white, side: const BorderSide(color: accentCyan, width: 1.5), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)), backgroundColor: accentCyan.withOpacity(0.05)), child: const Text('Create New Session', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)))),
                       ]
@@ -547,6 +577,7 @@ class _ChatDashboardState extends State<ChatDashboard> with TickerProviderStateM
   }
 
   Widget _buildMainScreen() {
+    final foreground = Theme.of(context).colorScheme.onSurface;
     return Scaffold(
       appBar: AppBar(
         backgroundColor: Colors.transparent, elevation: 0,
@@ -563,8 +594,8 @@ class _ChatDashboardState extends State<ChatDashboard> with TickerProviderStateM
             Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(_partnerName, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-                Text('Room: $_sessionId', style: TextStyle(fontSize: 12, color: Colors.white.withOpacity(0.6))),
+                Text(_partnerName, style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: foreground)),
+                Text('Room: $_sessionId', style: TextStyle(fontSize: 12, color: foreground.withOpacity(0.6))),
               ],
             ),
           ],
@@ -593,6 +624,7 @@ class _ChatDashboardState extends State<ChatDashboard> with TickerProviderStateM
   }
 
   Widget _buildSignInput() {
+    final foreground = Theme.of(context).colorScheme.onSurface;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 24),
       child: Column(
@@ -613,11 +645,11 @@ class _ChatDashboardState extends State<ChatDashboard> with TickerProviderStateM
           const SizedBox(height: 16),
           AnimatedContainer(
             duration: const Duration(milliseconds: 300), padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-            decoration: BoxDecoration(color: Colors.white.withOpacity(0.05), borderRadius: BorderRadius.circular(16), border: Border.all(color: _predictedGloss != 'Waiting...' ? successGreen.withOpacity(0.5) : Colors.transparent)),
+            decoration: BoxDecoration(color: foreground.withOpacity(0.05), borderRadius: BorderRadius.circular(16), border: Border.all(color: _predictedGloss != 'Waiting...' ? successGreen.withOpacity(0.5) : Colors.transparent)),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Expanded(child: Text('Detected: $_predictedGloss', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: _predictedGloss != 'Waiting...' ? successGreen : Colors.white54), overflow: TextOverflow.ellipsis)),
+                Expanded(child: Text('Detected: $_predictedGloss', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: _predictedGloss != 'Waiting...' ? successGreen : foreground.withOpacity(0.6)), overflow: TextOverflow.ellipsis)),
                 IconButton(icon: const Icon(Icons.refresh, color: Colors.redAccent), onPressed: () { setState(() { _sentenceWords.clear(); _predictedGloss = 'Waiting...'; _lastDetectedWord = ''; }); _sendRaw({'kind': 'sign', 'gloss': '', 'english': '', 'timestamp': DateTime.now().toIso8601String()}); }),
               ],
             ),
@@ -635,6 +667,7 @@ class _ChatDashboardState extends State<ChatDashboard> with TickerProviderStateM
   }
 
   Widget _buildSpeakInput() {
+    final foreground = Theme.of(context).colorScheme.onSurface;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 24),
       child: Column(
@@ -642,7 +675,7 @@ class _ChatDashboardState extends State<ChatDashboard> with TickerProviderStateM
           Expanded(
             child: Stack(
               children: [
-                TextField(controller: _textController, maxLines: 5, style: const TextStyle(fontSize: 18, color: Colors.white), decoration: InputDecoration(hintText: _isListening ? 'Listening...' : 'Type or speak your message...', hintStyle: TextStyle(color: _isListening ? accentCyan : Colors.white.withOpacity(0.3)), filled: true, fillColor: Colors.white.withOpacity(0.05), border: OutlineInputBorder(borderRadius: BorderRadius.circular(24), borderSide: BorderSide.none))),
+                TextField(controller: _textController, maxLines: 5, style: TextStyle(fontSize: 18, color: foreground), decoration: InputDecoration(hintText: _isListening ? 'Listening...' : 'Type or speak your message...', hintStyle: TextStyle(color: _isListening ? accentCyan : foreground.withOpacity(0.4)), filled: true, fillColor: foreground.withOpacity(0.05), border: OutlineInputBorder(borderRadius: BorderRadius.circular(24), borderSide: BorderSide.none))),
                 if (_isListening) Positioned(bottom: 16, right: 16, child: TweenAnimationBuilder<double>(tween: Tween(begin: 0.8, end: 1.2), duration: const Duration(milliseconds: 500), curve: Curves.easeInOut, builder: (context, value, child) => Transform.scale(scale: value, child: const Icon(Icons.graphic_eq, color: Color(0xFF06B6D4), size: 30)))),
               ],
             ),
@@ -660,9 +693,10 @@ class _ChatDashboardState extends State<ChatDashboard> with TickerProviderStateM
   }
 
   Widget _buildIncomingPanel() {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Container(
       width: double.infinity, margin: const EdgeInsets.symmetric(horizontal: 24),
-      decoration: BoxDecoration(color: Colors.white.withOpacity(0.02), borderRadius: const BorderRadius.only(topLeft: Radius.circular(32), topRight: Radius.circular(32)), border: Border.all(color: Colors.white.withOpacity(0.05))),
+      decoration: BoxDecoration(color: isDark ? Colors.white.withOpacity(0.02) : Colors.white, borderRadius: const BorderRadius.only(topLeft: Radius.circular(32), topRight: Radius.circular(32)), border: Border.all(color: isDark ? Colors.white.withOpacity(0.05) : const Color(0xFFE5E7EB))),
       child: ClipRRect(
         borderRadius: const BorderRadius.only(topLeft: Radius.circular(32), topRight: Radius.circular(32)),
         child: BackdropFilter(
@@ -681,23 +715,25 @@ class _ChatDashboardState extends State<ChatDashboard> with TickerProviderStateM
   }
 
   Widget _buildWaitingState() {
+    final foreground = Theme.of(context).colorScheme.onSurface;
     return Center(
       key: const ValueKey('waiting'),
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
-        children: [Icon(Icons.hourglass_empty, size: 48, color: Colors.white.withOpacity(0.2)), const SizedBox(height: 16), Text('Waiting for partner...', style: TextStyle(color: Colors.white.withOpacity(0.5), fontSize: 16))],
+        children: [Icon(Icons.hourglass_empty, size: 48, color: foreground.withOpacity(0.3)), const SizedBox(height: 16), Text('Waiting for partner...', style: TextStyle(color: foreground.withOpacity(0.6), fontSize: 16))],
       ),
     );
   }
 
   Widget _buildIncomingContent(Map<String, dynamic> message) {
     String kind = message['kind'] ?? '';
+    final foreground = Theme.of(context).colorScheme.onSurface;
     
     if (kind == 'speak') {
       return Column(
         key: ValueKey(message['timestamp']),
         children: [
-          Text('Partner said: "${message['text'] ?? ''}"', style: TextStyle(color: Colors.white.withOpacity(0.7), fontSize: 15, fontStyle: FontStyle.italic)),
+          Text('Partner said: "${message['text'] ?? ''}"', style: TextStyle(color: foreground.withOpacity(0.8), fontSize: 15, fontStyle: FontStyle.italic)),
           const SizedBox(height: 16),
           Expanded(child: Center(child: _videoController != null && _videoController!.value.isInitialized ? ClipRRect(borderRadius: BorderRadius.circular(16), child: AspectRatio(aspectRatio: _videoController!.value.aspectRatio, child: VideoPlayer(_videoController!))) : _videoNotFound ? const Text('Video not available', style: TextStyle(color: Colors.redAccent)) : const CircularProgressIndicator(color: accentCyan))),
         ],
@@ -711,9 +747,9 @@ class _ChatDashboardState extends State<ChatDashboard> with TickerProviderStateM
         children: [
           Container(padding: const EdgeInsets.all(16), decoration: BoxDecoration(shape: BoxShape.circle, color: successGreen.withOpacity(0.1)), child: const Icon(Icons.sign_language, size: 48, color: successGreen)),
           const SizedBox(height: 16),
-          Text(message['english'] ?? message['gloss'] ?? '', textAlign: TextAlign.center, style: const TextStyle(fontSize: 28, fontWeight: FontWeight.bold, color: Colors.white)),
+          Text(message['english'] ?? message['gloss'] ?? '', textAlign: TextAlign.center, style: TextStyle(fontSize: 28, fontWeight: FontWeight.bold, color: foreground)),
           const SizedBox(height: 12),
-          Text('Raw Gloss: ${message['gloss'] ?? ''}', style: TextStyle(color: Colors.white.withOpacity(0.4), fontSize: 14)),
+          Text('Raw Gloss: ${message['gloss'] ?? ''}', style: TextStyle(color: foreground.withOpacity(0.5), fontSize: 14)),
         ],
       ),
     );

@@ -52,20 +52,23 @@ class _AccountScreenState extends State<AccountScreen> {
       if (res.statusCode == 200) {
         final prefs = await SharedPreferences.getInstance();
         await prefs.setString('name', _nameController.text.trim());
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Profile updated!'), backgroundColor: Colors.green));
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Profile updated!'), backgroundColor: Colors.green));
+        }
       }
     } catch (e) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error: $e')));
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error: $e')));
     } finally {
-      setState(() => _isLoading = false);
+      if (mounted) setState(() => _isLoading = false);
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final foreground = Theme.of(context).colorScheme.onSurface;
     return Scaffold(
-      backgroundColor: const Color(0xFF0B0F19),
-      appBar: AppBar(title: const Text('My Account'), backgroundColor: Colors.transparent),
+      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+      appBar: AppBar(title: const Text('My Account')),
       body: Padding(
         padding: const EdgeInsets.all(24),
         child: SingleChildScrollView(
@@ -80,13 +83,13 @@ class _AccountScreenState extends State<AccountScreen> {
               const SizedBox(height: 24),
               TextField(
                 controller: _nameController,
-                style: const TextStyle(color: Colors.white),
+                style: TextStyle(color: foreground),
                 decoration: const InputDecoration(labelText: 'Full Name', border: OutlineInputBorder()),
               ),
               const SizedBox(height: 16),
               TextField(
                 controller: _picController,
-                style: const TextStyle(color: Colors.white),
+                style: TextStyle(color: foreground),
                 decoration: const InputDecoration(labelText: 'Profile Picture URL (e.g., from Google)', border: OutlineInputBorder()),
                 onChanged: (val) => setState(() {}), // Updates the avatar instantly
               ),
@@ -94,7 +97,7 @@ class _AccountScreenState extends State<AccountScreen> {
               TextField(
                 controller: TextEditingController(text: _email),
                 enabled: false,
-                style: const TextStyle(color: Colors.white54),
+                style: TextStyle(color: foreground.withOpacity(0.6)),
                 decoration: const InputDecoration(labelText: 'Email (Cannot be changed)', border: OutlineInputBorder()),
               ),
               const SizedBox(height: 32),
