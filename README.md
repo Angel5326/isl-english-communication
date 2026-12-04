@@ -1,189 +1,612 @@
+# 🤟 Handy Talk
+
+### A cloud-native, bidirectional Indian Sign Language communication platform
+
 <div align="center">
 
-# 🤟 Handy Talk
-### Bridging Hearts Across Words and Signs
+![Handy Talk](https://img.shields.io/badge/Handy%20Talk-ISL%20Communication-6366F1?style=for-the-badge)
+![Platform](https://img.shields.io/badge/Platform-Web%20%26%20Mobile-0EA5E9?style=for-the-badge)
+![Status](https://img.shields.io/badge/Status-Active-10B981?style=for-the-badge)
 
-**A Cloud-Native, Real-Time Bidirectional Indian Sign Language (ISL) Translation System**
-
-[![Flutter](https://img.shields.io/badge/Flutter-02569B?style=for-the-badge&logo=flutter&logoColor=white)](https://flutter.dev)
-[![FastAPI](https://img.shields.io/badge/FastAPI-005571?style=for-the-badge&logo=fastapi)](https://fastapi.tiangolo.com)
-[![PyTorch](https://img.shields.io/badge/PyTorch-%23EE4C2C.svg?style=for-the-badge&logo=PyTorch&logoColor=white)](https://pytorch.org)
-[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-316192?style=for-the-badge&logo=postgresql&logoColor=white)](https://www.postgresql.org)
-[![Render](https://img.shields.io/badge/Render-%46E3B7.svg?style=for-the-badge&logo=render&logoColor=white)](https://render.com)
-
-> *"Technology for a More Inclusive World."*
+[![Flutter](https://img.shields.io/badge/Flutter-02569B?style=flat-square&logo=flutter&logoColor=white)](https://flutter.dev/)
+[![Dart](https://img.shields.io/badge/Dart-0175C2?style=flat-square&logo=dart&logoColor=white)](https://dart.dev/)
+[![FastAPI](https://img.shields.io/badge/FastAPI-009688?style=flat-square&logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
+[![PyTorch](https://img.shields.io/badge/PyTorch-EE4C2C?style=flat-square&logo=pytorch&logoColor=white)](https://pytorch.org/)
+[![MediaPipe](https://img.shields.io/badge/MediaPipe-4285F4?style=flat-square&logo=google&logoColor=white)](https://ai.google.dev/edge/mediapipe)
+[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-316192?style=flat-square&logo=postgresql&logoColor=white)](https://www.postgresql.org/)
+[![Docker](https://img.shields.io/badge/Docker-2496ED?style=flat-square&logo=docker&logoColor=white)](https://www.docker.com/)
+[![Render](https://img.shields.io/badge/Render-46E3B7?style=flat-square&logo=render&logoColor=white)](https://render.com/)
 
 </div>
 
----
-
-## 📖 The Vision: Why Handy Talk Exists
-
-Effective communication is a fundamental human right, yet the Deaf and Hard-of-Hearing community faces severe daily barriers. With a critical shortage of certified Indian Sign Language (ISL) interpreters, Deaf individuals struggle to communicate in essential scenarios—like medical emergencies, classrooms, and everyday transactions. 
-
-Existing digital solutions are often restricted to local networks, require heavy software downloads, or lack bidirectional translation. **Handy Talk** solves this by providing a **zero-install, cloud-native web application** that acts as a real-time, bidirectional bridge between the Deaf and hearing worlds, regardless of physical distance or network.
+<p align="center">
+  <strong>Not just translation. A real-time conversation bridge between the sign and spoken worlds.</strong>
+</p>
 
 ---
 
-## 🚀 Key Innovations & Features
+## 🌍 Why Handy Talk?
 
-*   **🔄 True Bidirectional Communication:** Seamlessly translates **Sign Language to English Text** and **English Text to Sign Language Videos** in a single session.
-*   **🌐 Cross-Network Cloud Architecture:** Leverages Secure WebSockets (`WSS`) hosted on the cloud. A user on 5G mobile data can communicate with a user on a completely different Wi-Fi network in real-time.
-*   **👥 Group Translation Sessions:** Invite multiple contacts into one session from Contacts, or share a session code; sign-language and non-sign-language participants can exchange live translations.
-*   **🗂️ Recent-Person Message History:** Conversations are sorted by latest activity; selecting a person opens the sent-and-received message thread, with per-message deletion and clear-history controls.
-*   **📲 Call Invitations and Profiles:** Direct and group invitations appear in-app with the session code; pending calls can be declined and unanswered invitations are labeled missed after 60 seconds. Profile photos and names are shared with contacts.
-*   **🎨 Persistent Themes and Local Sign-In Suggestions:** Light/dark mode is saved across launches, and users can opt to save a name suggestion on their device. Password suggestions are handled by the device's autofill service.
-*   **📸 Camera-Invariant Normalization:** A custom spatial algorithm scales 3D hand landmarks relative to the wrist and middle-finger base. This ensures the AI recognizes the *shape* of the sign, regardless of the user's distance from the camera.
-*   **🧠 LLM-Powered Grammar Correction:** Raw ISL gloss (e.g., "ME GO MARKET") is passed through a Llama-3 LLM (via Groq) to generate grammatically correct natural English ("I am going to the market").
-*   **🎯 Advanced Motion Gating & Smoothing:** Filters out static hand movements and uses temporal smoothing to prevent false positives, ensuring only deliberate signs are translated.
-*   **🔐 Enterprise-Grade Security:** Full user authentication with email OTP verification, JWT-based session management, and secure PostgreSQL data storage.
+Communication barriers remain a major challenge for Deaf and Hard-of-Hearing people. Handy Talk is designed to make everyday conversations more accessible by transforming:
 
-> Call invitations are delivered through the app's notification center and in-app badge. Operating-system push notifications require a separately configured push provider; group sessions provide real-time translation and messaging, not audio/video conferencing.
+```text
+Indian Sign Language  ⇄  Natural English  ⇄  ISL Video
+```
+
+The system combines computer vision, temporal deep learning, natural-language processing, WebSockets, and cloud deployment in a single accessible experience. Users on different networks can join a four-digit session and communicate without installing a local backend.
+
+> **Current scope:** Practical ISL vocabulary recognition and English-to-sign video playback, with direct and group communication sessions.
+
+---
+
+## ✨ Highlights
+
+| Capability | What it enables |
+|---|---|
+| **Sign → English** | Camera-based ISL recognition, gloss prediction, and natural-English output |
+| **English → Sign** | English simplification into ISL glosses and sequential sign-video playback |
+| **Real-time sessions** | WSS/JSON communication across direct and group rooms |
+| **Four-digit room codes** | Simple session creation and joining |
+| **Speech input & output** | Speech-to-text for hearing users and text-to-speech for sign users |
+| **Call invitations** | Direct and group invitations with pending, accepted, declined, and missed states |
+| **Chat history** | Person-based conversation grouping, per-message deletion, and clear-history support |
+| **Account experience** | OTP verification, JWT login, password recovery, profiles, and contact management |
+| **Adaptive interface** | Persistent light/dark themes and saved sign-in preferences |
+
+---
+
+## 🧭 Live Communication Flow
+
+```mermaid
+flowchart LR
+    A[ISL User] -->|Camera video| B[Flutter Client]
+    C[Hearing User] -->|Text or speech| B
+
+    B -->|HTTPS upload| D[FastAPI Gateway]
+    B <-->|Secure WebSocket| D
+
+    D --> E[MediaPipe Hands]
+    E --> F[Landmark normalization]
+    F --> G[PyTorch LSTM]
+    G --> H[ISL gloss]
+
+    H --> I[Groq grammar correction]
+    I --> J[Natural English]
+    J -->|WSS broadcast| B
+
+    C --> K[English-to-gloss NLP]
+    K --> L[ISL video sequence]
+    L -->|WSS broadcast| B
+
+    D <--> M[(PostgreSQL / SQLite)]
+    D <--> N[Contacts, OTP, sessions & history]
+
+    style A fill:#6366F1,stroke:#4F46E5,color:#fff
+    style C fill:#06B6D4,stroke:#0891B2,color:#fff
+    style D fill:#111827,stroke:#374151,color:#fff
+    style G fill:#EE4C2C,stroke:#C2410C,color:#fff
+```
 
 ---
 
 ## 🏗️ System Architecture
 
-Handy Talk is built on a modern, scalable architecture. The heavy AI computations are offloaded to the cloud, ensuring the client device only needs a lightweight web browser.
+### Client Layer
 
-```mermaid
-graph TD
-    subgraph Cloud ["☁️ Cloud Infrastructure (Render)"]
-        DB[(PostgreSQL Database)]
-        API[FastAPI Backend]
-        Auth[Auth & JWT]
-        Session[Session Manager]
-        MP[MediaPipe Extraction]
-        LSTM[PyTorch LSTM Model]
-        LLM[Groq LLM Grammar]
-        NLP[NLP Gloss Translator]
+- Flutter and Dart application
+- Responsive web and mobile interface
+- Camera capture and sign recording
+- Video sequencing
+- Speech-to-text and text-to-speech
+- WebSocket streaming
+- SharedPreferences-based local persistence
 
-        DB <--> API
-        API --- Auth
-        API --- Session
-        API --- MP
-        API --- LSTM
-        API --- LLM
-        API --- NLP
-    end
+### Intelligence Layer
 
-    subgraph ClientA ["📱 Device A (Deaf User)"]
-        Cam[Camera Capture]
-        Play[ISL Video Playback]
-        FlutterA[Flutter Web App]
-        Cam --- FlutterA
-        Play --- FlutterA
-    end
+- MediaPipe extraction of 21 hand landmarks
+- 126 normalized hand features per frame
+- Wrist-relative and scale-normalized hand geometry
+- 30-frame temporal resampling
+- Two-layer LSTM sequence classifier
+- Motion and confidence gating
+- Rule-based English/ISL gloss conversion
+- Groq Llama grammar enhancement with local fallback
 
-    subgraph ClientB ["💻 Device B (Hearing User)"]
-        Type[Text Input]
-        Read[Translated Text Display]
-        FlutterB[Flutter Web App]
-        Type --- FlutterB
-        Read --- FlutterB
-    end
+### Communication and Data Layer
 
-    FlutterA <-->|WSS / HTTPS| API
-    FlutterB <-->|WSS / HTTPS| API
-⚙️ The Pipeline: How It Works
-1️⃣ Sign to Text (ISL ➡️ English)
-Capture: The frontend records a 1.5-second video of the user signing.
+- FastAPI REST endpoints
+- WebSocket session manager
+- JWT authentication
+- SQLAlchemy ORM
+- PostgreSQL for managed/cloud storage
+- SQLite for local development
+- OTP delivery through Brevo
+- Dockerized CPU inference deployment
 
-Spatial Extraction: The video is sent to the cloud. MediaPipe extracts 21 3D hand landmarks (126 features per frame).
+---
 
-Normalization & Gating: Custom algorithm centers the hands, and motion variance is checked to ignore static hands.
+## 🔄 Translation Pipelines
 
-Temporal Classification: A PyTorch LSTM processes a sequence of 30 frames to predict the dynamic sign motion.
+### Sign to English
 
-Grammar Correction: The predicted words (Gloss) are sent to the Groq LLM (Llama-3-8B) to form a grammatically perfect English sentence.
+```text
+Camera frames
+  ↓
+MediaPipe hand detection
+  ↓
+Left/right hand landmark extraction
+  ↓
+Wrist-relative normalization
+  ↓
+30-frame temporal resampling
+  ↓
+Motion variance and hand-visibility checks
+  ↓
+PyTorch LSTM classification
+  ↓
+Confidence validation
+  ↓
+ISL gloss
+  ↓
+NLP or Groq English correction
+  ↓
+Real-time text and speech
+```
 
-Delivery: The text is instantly broadcasted to the partner's device via WebSockets.
+The recognizer rejects:
 
-2️⃣ Text to Sign (English ➡️ ISL)
-Input: The hearing user types a message (e.g., "I need a doctor").
+- Videos with insufficient detected landmarks
+- Frames with no visible hand
+- Static hand sequences
+- Predictions below the configured confidence threshold
 
-NLP Processing: A custom NLP module converts English grammar into ISL Gloss format (e.g., "DOCTOR NEED ME").
+### English to ISL
 
-Video Mapping: The system maps the gloss to pre-recorded ISL video assets.
+```text
+English sentence
+  ↓
+Cleaning and stop-word filtering
+  ↓
+ISL gloss generation
+  ↓
+One video asset per gloss term
+  ↓
+Sequential Flutter video playback
+```
 
-Delivery: The video sequence is streamed to the Deaf user's device and loops until a new message arrives.
+Example:
 
-🛠️ Technology Stack
-Domain	Technologies Used
-Frontend	Flutter (Dart), WebSockets, Shared Preferences (JWT Storage)
-Backend Framework	Python 3.11, FastAPI, Uvicorn
-Machine Learning	PyTorch (LSTM Sequence Classifier), MediaPipe, OpenCV, NumPy
-NLP & LLM	Groq API (Llama-3), Custom Gloss-to-English Algorithms
-Database & Auth	PostgreSQL, SQLAlchemy (ORM), Passlib (Bcrypt), JWT (OAuth2)
-DevOps & Cloud	Docker (Containerization), Render (Web Service & Static Site)
-🚦 Getting Started (Local Development)
-Prerequisites
-Python 3.11+
+```text
+Input:  "I am going to the market tomorrow"
+Gloss:  "I GO MARKET TOMORROW"
+Output: Three-word ISL sign-video sequence
+```
 
-Flutter SDK
+---
 
-PostgreSQL (or use local SQLite fallback)
+## 🧠 Machine-Learning Implementation
 
-1. Backend Setup
-bash
-# Clone the repository
+The primary temporal model is a PyTorch LSTM:
+
+| Component | Configuration |
+|---|---|
+| Input features | 126 per frame |
+| Sequence length | 30 frames |
+| Hidden size | 64 |
+| LSTM layers | 2 |
+| Dropout | 0.3 |
+| Optimizer | Adam |
+| Learning rate | 0.001 |
+| Batch size | 16 |
+| Maximum epochs | 50 |
+| Training mode | Best validation checkpoint |
+
+The training pipeline:
+
+1. Loads normalized `.npy` landmark sequences.
+2. Encodes sign labels.
+3. Creates stratified train, validation, and test splits.
+4. Applies random temporal windows or zero-padding.
+5. Trains on a CPU or CUDA device.
+6. Saves the best validation checkpoint.
+7. Saves the label set for inference.
+
+Model artifacts are stored in [`ml/models/`](/c:/Users/abian/isl-english-communication/ml/models).
+
+---
+
+## 🗂️ Dataset
+
+The repository includes raw videos, processed landmarks, metadata, NumPy training sequences, and sign-video assets.
+
+The normalized label set contains 40 gloss categories, including greetings, common actions, emotions, pronouns, time words, and essential phrases:
+
+```text
+hello · help · please · sorry · eat · drink · go · love · happy · sad
+morning · afternoon · night · today · tomorrow · yesterday
+i · me · my · you · your · we · they · yes · no
+```
+
+The metadata records video ID, source path, gloss, split, FPS, dimensions, and frame count.
+
+For local landmark preparation and model training:
+
+```bash
+python create_mini_dataset.py
+python generate_metadata.py
+python ml/train_model.py
+```
+
+> Dataset and model quality depend on recording diversity, signer consistency, camera angle, lighting, and environment.
+
+---
+
+## 📱 Product Features
+
+### Communication
+
+- Bidirectional sign-to-text and text-to-sign translation
+- Direct session rooms
+- Multi-contact group rooms
+- Live WebSocket message delivery
+- Session participant status
+- English text-to-speech
+- Spoken text-to-ISL conversion
+- Sequential sign-video playback
+
+### Contacts and Invitations
+
+- Add, search, and remove contacts
+- Direct call invitations
+- Group call invitations
+- Incoming-call notification center
+- Missed-call expiration after 60 seconds
+- Decline, accept, and read states
+- Shared names and profile images
+
+### Accounts
+
+- Name and email registration
+- Six-digit email OTP verification
+- JWT-based login
+- Password recovery
+- Local saved-name suggestions
+- Profile name and photo updates
+- OTP-confirmed account deletion
+
+### History and Settings
+
+- Latest activity conversation sorting
+- Chronological message threads
+- Per-message deletion
+- Clear-all-history action
+- Persistent dark/light mode
+- Persistent TTS setting
+- Local sign-in suggestions
+
+### Security and Data
+
+- Bcrypt password hashing
+- JWT access tokens
+- SQLAlchemy-backed storage
+- OTP validation
+- Authenticated profile and history operations
+- PostgreSQL or SQLite database support
+
+---
+
+## 🧱 Technology Stack
+
+| Area | Technologies |
+|---|---|
+| Mobile and web client | Flutter, Dart |
+| State management | Provider |
+| Local storage | Shared Preferences |
+| Camera | Flutter Camera package |
+| Video playback | video_player |
+| Speech input | speech_to_text |
+| Speech output | flutter_tts |
+| Backend | Python, FastAPI, Uvicorn |
+| Authentication | JWT, OAuth2 bearer, Passlib/Bcrypt |
+| Database | PostgreSQL, SQLite, SQLAlchemy |
+| Real-time transport | WebSockets |
+| Computer vision | MediaPipe Hands, OpenCV |
+| Deep learning | PyTorch LSTM |
+| NLP/LLM | Groq, Llama models, rule-based gloss converter |
+| Email delivery | Brevo |
+| Packaging | Docker |
+| Cloud deployment | Render |
+
+---
+
+## 🚀 Getting Started
+
+### Prerequisites
+
+- Python 3.11+
+- Flutter SDK 3.x
+- Dart SDK 3.x
+- PostgreSQL for cloud-like database behavior
+- Chrome or Edge for Flutter Web
+- A webcam for browser sign capture
+
+---
+
+## 🔧 Backend Setup
+
+Clone the repository:
+
+```bash
 git clone https://github.com/Angel5326/isl-english-communication.git
 cd isl-english-communication
+```
 
-# Create and activate virtual environment
-python -m venv venv
-source venv/bin/activate  # On Windows: venv\Scripts\activate
+Create and activate a virtual environment:
 
-# Install dependencies
+```bash
+# Windows
+python -m venv .venv
+.venv\Scripts\activate
+
+# macOS/Linux
+python3 -m venv .venv
+source .venv/bin/activate
+```
+
+Install dependencies:
+
+```bash
 pip install -r backend/requirements.txt
+```
 
-# Setup Environment Variables (.env file)
-# DATABASE_URL="postgresql://user:pass@localhost:5432/handytalk"
-# GROQ_API_KEY="your_groq_api_key"
+Configure environment variables:
 
-# Run the FastAPI server
+```env
+DATABASE_URL=sqlite:///./handytalk.db
+GROQ_API_KEY=your_optional_groq_api_key
+BREVO_API_KEY=your_optional_brevo_api_key
+```
+
+Start the server:
+
+```bash
 uvicorn backend.app.main:app --host 0.0.0.0 --port 8000 --reload
-The backend will be available at http://localhost:8000
+```
 
-2. Frontend Setup
-bash
+Open:
+
+- API: `http://localhost:8000`
+- Swagger documentation: `http://localhost:8000/docs`
+- ReDoc: `http://localhost:8000/redoc`
+
+---
+
+## 📲 Flutter Client Setup
+
+```bash
 cd new_flutter_app
-
-# Get dependencies
 flutter pub get
-
-# Run the web app (Ensure backend URL is set to localhost in code)
 flutter run -d chrome
-🛡️ Deployment Architecture
-The project is fully containerized and deployed on Render:
+```
 
-Backend: Deployed as a Docker Web Service (handles AI inference, WebSockets, and Auth).
+For Windows, Android, or other supported targets:
 
-Frontend: Deployed as a Static Site (Flutter Web Build) served via a global CDN.
+```bash
+flutter devices
+flutter run -d <device-id>
+```
 
-Database: Managed PostgreSQL instance.
+The client currently contains a deployed backend URL, so confirm the API and WebSocket base values match the environment you are using.
 
-Keep-Alive: Maintained via UptimeRobot pinging the /docs endpoint to prevent Render's free-tier from sleeping.
+---
 
-🔮 Future Scope
-On-Device Inference: Converting the PyTorch LSTM to TensorFlow Lite to enable offline processing directly on mobile devices.
+## 🐳 Docker Deployment
 
-Expanded Vocabulary: Scaling the dataset from 40 foundational words to 1000+ ISL signs.
+Build the API image:
 
-WebRTC Video Calling: Integrating peer-to-peer video calling alongside sign translation.
+```bash
+docker build -t handy-talk-api .
+```
 
-Idle Class Detection: Training the model on a "No Sign" class to further reduce false positives.
+Run the container:
 
-👥 Team Sign Nexus
-Abi Angelin A - AI/ML & Backend Architecture
+```bash
+docker run --rm -p 8000:8000 \
+  -e DATABASE_URL="sqlite:///./handytalk.db" \
+  -e GROQ_API_KEY="your_groq_api_key" \
+  -e BREVO_API_KEY="your_brevo_api_key" \
+  handy-talk-api
+```
 
-Aslim Ahamed A - Frontend & UI/UX Design
+The Docker image uses Python 3.11, CPU-only PyTorch, MediaPipe/OpenCV system dependencies, FastAPI, Uvicorn, and the application ML model folder.
 
-Mohanapriya S - Data Processing & Testing
+---
 
-Vishal G - Cloud Deployment & Documentation
+## 🔌 API Overview
 
-Guided by: Balakrishnan G (Professor) & Jenifer J (Assistant Professor)
-Department of Computer Science & Engineering, Indra Ganesan College of Engineering.
+| Method | Endpoint | Purpose |
+|---|---|---|
+| `POST` | `/api/register` | Register a user |
+| `POST` | `/api/verify-otp` | Verify an account |
+| `POST` | `/api/login` | Authenticate and receive a JWT |
+| `GET` | `/api/user/profile` | Get the current profile |
+| `PUT` | `/api/user/profile` | Update name or profile image |
+| `POST` | `/api/forgot-password` | Send a password-reset OTP |
+| `POST` | `/api/reset-password` | Reset a password |
+| `POST` | `/api/account/delete/request` | Request account deletion |
+| `POST` | `/api/account/delete/confirm` | Confirm account deletion |
+| `POST` | `/api/contacts/add` | Add a contact |
+| `GET` | `/api/contacts` | List contacts |
+| `DELETE` | `/api/contacts/{email}` | Remove a contact |
+| `POST` | `/api/chat/save` | Save a chat message |
+| `GET` | `/api/chat/history` | Get chat history |
+| `DELETE` | `/api/chat/history/{id}` | Delete one message |
+| `DELETE` | `/api/chat/history/clear/all` | Clear current-user history |
+| `POST` | `/api/session/create` | Create a session |
+| `POST` | `/api/session/join` | Join a session |
+| `POST` | `/api/session/invite` | Invite a contact |
+| `POST` | `/api/session/group-invite` | Invite multiple contacts |
+| `GET` | `/api/session/{code}/status` | Read session status |
+| `GET` | `/api/notifications` | Read call invitations |
+| `POST` | `/api/notifications/{id}/read` | Mark an invitation as read |
+| `POST` | `/api/notifications/{id}/decline` | Decline an invitation |
+| `POST` | `/api/predict-sign` | Predict an uploaded sign video |
+| `POST` | `/api/translate-gloss` | Convert ISL gloss to English |
+| `POST` | `/api/english-to-isl` | Convert English to ISL gloss/video names |
+| `WS` | `/ws/{session}/{user}` | Join a real-time session |
 
-<div align="center"> <b>Built with ❤️ for a more inclusive world.</b> </div>
+Interactive API documentation is available from FastAPI at `/docs`.
+
+---
+
+## 🧪 Testing
+
+Backend tests cover session validation, direct and group collaboration, invitations, missed/declined/accepted states, profile synchronization, chat history, login behavior, and account deletion.
+
+Run the backend unit tests:
+
+```bash
+python -m unittest discover -s backend/tests -v
+```
+
+Run Flutter tests:
+
+```bash
+cd new_flutter_app
+flutter test
+```
+
+> The bundled widget test is currently a framework-generated starter test and should be replaced with product-level tests for authentication, sessions, history, and translation behavior.
+
+---
+
+## 📁 Repository Layout
+
+```text
+.
+├── backend/
+│   ├── app/
+│   │   ├── api/            # Endpoint modules
+│   │   ├── core/           # Core utilities
+│   │   ├── models/         # Pydantic schemas
+│   │   ├── nlp/            # English/gloss conversions
+│   │   ├── services/       # Recognition and session services
+│   │   └── main.py         # FastAPI application
+│   └── tests/              # Backend unit tests
+├── new_flutter_app/
+│   ├── lib/
+│   │   ├── screens/        # Authentication and communication UI
+│   │   ├── providers/      # Theme state
+│   │   ├── services/       # Camera and device services
+│   │   └── widgets/        # Reusable UI components
+│   └── test/               # Flutter tests
+├── ml/
+│   ├── training/           # Training support
+│   ├── inference/          # Inference and matching utilities
+│   ├── preprocessing/      # Data preparation
+│   ├── evaluation/         # Model evaluation
+│   └── models/             # Checkpoints and label files
+├── dataset/
+│   ├── raw/                # Source videos
+│   ├── processed/          # Processed landmarks
+│   ├── npy_signs/          # Training sequences
+│   └── metadata/           # Dataset manifest
+└── Dockerfile
+```
+
+---
+
+## ⚠️ Current Limitations
+
+- Recognition quality varies with lighting, camera angle, clothing, and signer position.
+- The current vocabulary is limited to the trained label set.
+- Most recognition paths use CPU-based cloud inference.
+- Camera permissions differ across browsers and mobile platforms.
+- The in-app invitation system does not replace operating-system push notifications.
+- Group sessions provide translation and text exchange, not native WebRTC audio/video conferencing.
+- The active chat session is not end-to-end encrypted.
+- Model accuracy must be measured on diverse, real-world signer populations.
+- A “no sign” detector is not a complete substitute for continuous sign-sequence segmentation.
+
+These boundaries are documented so the system can be evaluated and improved responsibly.
+
+---
+
+## 🛣️ Advanced Roadmap
+
+### Near Term
+
+- Automated accuracy and latency benchmarks
+- Continuous signer-independent test sets
+- Expanded and region-balanced ISL vocabulary
+- Production push notification provider
+- Offline model packaging
+- Improved continuous sign segmentation
+- Event and error observability
+
+### Future Evolution
+
+- TensorFlow Lite or ONNX Runtime mobile inference
+- Edge processing for lower latency
+- Two-way WebRTC audio/video calls
+- Sentence-level sign language generation
+- Multilingual NLP support
+- Federated or privacy-preserving model updates
+- Large-vocabulary temporal gesture recognition
+- Community and expert-curated sign datasets
+- Accessibility-focused sign gloss editing
+
+---
+
+## 🔐 Environment Variables
+
+| Variable | Required | Purpose |
+|---|---:|---|
+| `DATABASE_URL` | No | SQLAlchemy database URL; defaults to local SQLite |
+| `GROQ_API_KEY` | No | Enables Groq grammar correction |
+| `BREVO_API_KEY` | No | Enables OTP email delivery through Brevo |
+| `PORT` | No | Container/server port; defaults to `8000` |
+
+When external keys are unavailable, the app should continue operating through local fallbacks where configured.
+
+---
+
+## 🤝 Contributing
+
+Contributions should improve accessibility, model robustness, communication reliability, or user experience.
+
+Before submitting:
+
+1. Create a focused feature or bug-fix branch.
+2. Add or update relevant tests.
+3. Run backend and Flutter test suites.
+4. Document any new environment variables or API behavior.
+5. Preserve separation between recognition, NLP, transport, and UI layers.
+6. Avoid committing credentials or private dataset information.
+
+---
+
+## 🙏 Acknowledgements
+
+Handy Talk is a software-engineering project focused on inclusive communication and practical assistive technology. Special thanks to the open-source communities behind:
+
+- Flutter
+- FastAPI
+- PyTorch
+- MediaPipe
+- OpenCV
+- SQLAlchemy
+- PostgreSQL
+- Render
+
+---
+
+<div align="center">
+
+### Every sign deserves to be heard.
+
+**Built with purpose. Designed for inclusion. Powered by AI.**
+
+[Live Application](https://handy-talk.onrender.com) · [Repository](https://github.com/Angel5326/isl-english-communication)
+
+</div>
